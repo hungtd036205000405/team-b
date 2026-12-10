@@ -1,21 +1,27 @@
-﻿# Kịp giờ ăn trưa · Team B
+# Kịp giờ ăn trưa · Team B
 
-Ứng dụng giúp sinh viên Bách Khoa tìm quán ăn phù hợp với thời gian trước tiết học, xem thực đơn và đánh giá, hoặc tạo phòng để cả nhóm bình chọn quán.
+Ứng dụng tìm quán ăn gần Đại học Bách khoa Hà Nội theo giờ học, giá, khoảng cách và đánh giá; hỗ trợ tạo nhóm để bình chọn.
 
-## Chạy ứng dụng
+## Chạy local
 
-Cần Node.js 18 trở lên.
+Cần Node.js 18 trở lên. Sao chép `.env.example` thành `.env`, điền cấu hình Supabase theo hướng dẫn bên dưới, sau đó chạy:
 
 ```bash
 npm start
 ```
 
-Mở http://localhost:4173 trên máy tính hoặc điện thoại cùng mạng.
+Mở `http://localhost:4173`. Nếu chưa có `.env`, app chạy bằng dữ liệu local để xem thử; đánh giá và nhóm lúc đó lưu trong `data/store.json`.
 
-## Tính năng
+## Kết nối Supabase
 
-- Gợi ý quán theo nhà học, giờ vào lớp, quãng đường, ngân sách, điểm đánh giá và thời gian ăn.
-- Ước lượng thời gian đi bộ, chờ món, về lớp và mức độ đông.
-- Xem thực đơn, ảnh món, chỉ đường Google Maps và gửi đánh giá về chất lượng, tốc độ, vệ sinh.
-- Tạo nhóm, chia sẻ link mời, cập nhật bình chọn trực tiếp và chốt quán theo phiếu.
-- Giao diện responsive, tối ưu thao tác trên điện thoại.
+1. Tạo một project Supabase.
+2. Mở **SQL Editor**, chạy nội dung `supabase/schema.sql`.
+3. Sao chép `.env.example` thành `.env`.
+4. Điền `SUPABASE_URL` và `SUPABASE_SERVICE_ROLE_KEY` trong `.env` từ **Project Settings → API Keys**. Chỉ dùng key bí mật ở server; không đặt key này trong `public/` hoặc chia sẻ công khai.
+5. Chạy lại `npm start`. Khi khởi động, server thêm dữ liệu quán và review mẫu nếu chưa có, rồi tải restaurants, reviews và nhóm từ Supabase.
+
+Các đánh giá mới được ghi vào `reviews`; trạng thái phòng nhóm được ghi vào `lunch_groups`. Dữ liệu quán ban đầu nằm trong `data/restaurants.js` và được nạp một lần vào project Supabase. Mười hai quán bổ sung cùng review có gắn nhãn dữ liệu mẫu để phân biệt với đánh giá thực tế.
+
+## Dữ liệu và quyền truy cập
+
+Server Node gọi Supabase REST API bằng service role key từ `.env`. Các bảng bật RLS và không có policy truy cập công khai. Không commit `.env` hoặc chia sẻ service role key.

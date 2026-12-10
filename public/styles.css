@@ -28,6 +28,7 @@ h3 { margin: 0; font-size: 1.3rem; }
 .top, .banner, .layout, .detail, .join { width: min(1160px, calc(100% - 40px)); margin-inline: auto; }
 .top { display: flex; justify-content: space-between; gap: 22px; align-items: center; padding: 30px 0 18px; }
 .mark { margin: 0 0 6px; color: var(--green); text-transform: uppercase; letter-spacing: .13em; font-size: .67rem; font-weight: 700; }
+.demo-note { margin: 7px 0 0; color: var(--muted); font-size: .7rem; }
 .mode { display: flex; gap: 4px; padding: 5px; border: 1px solid var(--line); border-radius: 999px; background: rgba(255,255,255,.84); box-shadow: 0 5px 18px #17392b0c; }
 .mode-btn { display: flex; align-items: center; gap: 7px; border: 0; border-radius: 999px; padding: 10px 16px; background: transparent; color: var(--muted); font-size: .86rem; font-weight: 600; transition: .18s ease; }
 .mode-btn span { font-size: 1.05rem; }

@@ -1,5 +1,7 @@
+import { demoRestaurants } from "./demo-restaurants.js";
+
 /** Dữ liệu mẫu quán quanh Đại học Bách khoa Hà Nội (HUST). Giá VND, ảnh minh họa món. */
-export const restaurants = [
+const originalRestaurants = [
   {
     id: "com-tam-co-nam",
     name: "Cơm Tấm Cô Năm",
@@ -219,3 +221,5 @@ export const restaurants = [
     ]
   }
 ];
+
+export const restaurants = [...originalRestaurants, ...demoRestaurants];

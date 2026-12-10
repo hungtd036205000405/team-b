@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { restaurants as seedRestaurants } from "./data/restaurants.js";
+import { connectSupabase, hasSupabaseConfig } from "./data/supabase.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 4173);
@@ -388,7 +389,16 @@ function serveStatic(req, res, url) {
 
 export function createServer(state = loadStore(), options = {}) {
   const storePath = options.persist === false ? null : STORE_PATH;
+  const persistence = options.persistence || null;
   validateSeed(state.restaurants);
+  async function saveReview(restaurantId, review) {
+    if (persistence) return persistence.saveReview(restaurantId, review);
+    persist(state, storePath);
+  }
+  async function saveGroup(group) {
+    if (persistence) return persistence.saveGroup(group);
+    persist(state, storePath);
+  }
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
     try {
@@ -438,7 +448,7 @@ export function createServer(state = loadStore(), options = {}) {
           createdAt: new Date().toISOString()
         };
         shop.reviews.push(review);
-        persist(state, storePath);
+        await saveReview(shop.id, review);
         return send(res, 201, { review });
       }
       if (url.pathname === "/api/groups" && req.method === "POST") {
@@ -460,7 +470,7 @@ export function createServer(state = loadStore(), options = {}) {
           winnerId: null
         };
         state.groups.push(group);
-        persist(state, storePath);
+        await saveGroup(group);
         const payload = groupPayload(state, group);
         return send(res, 201, { ...payload, member: host });
       }
@@ -479,7 +489,7 @@ export function createServer(state = loadStore(), options = {}) {
         if (displayName.length < 2) return send(res, 400, { error: "Nhập tên hiển thị để vào phòng." });
         const member = { id: idOf("mb"), name: displayName };
         group.members.push(member);
-        persist(state, storePath);
+        await saveGroup(group);
         const payload = groupPayload(state, group);
         publish(group.code, payload);
         return send(res, 201, { ...payload, member });
@@ -498,7 +508,7 @@ export function createServer(state = loadStore(), options = {}) {
         if (!restaurantIds.length) return send(res, 400, { error: "Chọn ít nhất một quán." });
         group.votes = group.votes.filter((vote) => vote.memberId !== memberId);
         group.votes.push({ memberId, restaurantIds, at: new Date().toISOString() });
-        persist(state, storePath);
+        await saveGroup(group);
         const payload = groupPayload(state, group);
         publish(group.code, payload);
         return send(res, 200, payload);
@@ -514,7 +524,7 @@ export function createServer(state = loadStore(), options = {}) {
         if (!winner) return send(res, 400, { error: "Chưa có phiếu để chốt." });
         group.status = "confirmed";
         group.winnerId = winner.restaurantId;
-        persist(state, storePath);
+        await saveGroup(group);
         const payload = groupPayload(state, group);
         publish(group.code, payload);
         return send(res, 200, payload);
@@ -545,8 +555,22 @@ export function createServer(state = loadStore(), options = {}) {
 
 const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isDirectRun) {
-  const server = createServer();
-  server.listen(PORT, () => {
-    console.log(`HUST lunch Team B: http://localhost:${PORT}`);
+  (async () => {
+    let state;
+    let persistence = null;
+    if (hasSupabaseConfig()) {
+      const connected = await connectSupabase(seedRestaurants);
+      state = connected.state;
+      persistence = connected;
+      console.log(`Supabase connected: ${state.restaurants.length} quán, ${state.groups.length} nhóm.`);
+    } else {
+      state = loadStore();
+      console.warn("Chưa cấu hình Supabase; đang chạy bằng dữ liệu local. Xem .env.example để kết nối project.");
+    }
+    const server = createServer(state, { persistence });
+    server.listen(PORT, () => console.log(`HUST lunch Team B: http://localhost:${PORT}`));
+  })().catch((error) => {
+    console.error(`Không khởi động được Supabase: ${error.message}`);
+    process.exitCode = 1;
   });
 }
