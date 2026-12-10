@@ -65,11 +65,13 @@ function fromRestaurantRow(row, reviews) {
 export async function connectSupabase(seedRestaurants, env = process.env) {
   if (!hasSupabaseConfig(env)) throw new Error(`Thiếu cấu hình Supabase: ${requiredEnv.join(" và ")}`);
   const baseUrl = env.SUPABASE_URL.replace(/\/+$/, "");
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
   const headers = {
-    apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-    Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+    apikey: serviceKey,
     "Content-Type": "application/json"
   };
+  // New sb_secret_* keys are opaque API keys, not JWTs. Legacy service_role keys are JWTs.
+  if (!serviceKey.startsWith("sb_secret_")) headers.Authorization = `Bearer ${serviceKey}`;
 
   async function request(tablePath, options = {}) {
     const response = await fetch(`${baseUrl}/rest/v1/${tablePath}`, {
