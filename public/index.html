@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kịp giờ · Ăn trưa Bách Khoa</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,560;9..144,680&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <p class="mark">Bách Khoa · Team B</p>
+        <h1>Kịp giờ ăn trưa</h1>
+      </div>
+      <div class="mode" role="group" aria-label="Chế độ tìm quán">
+        <button id="mode-personal" type="button" class="mode-btn active"><span aria-hidden="true">⌕</span> Cá nhân</button>
+        <button id="mode-group" type="button" class="mode-btn"><span aria-hidden="true">♧</span> Đi cùng nhóm</button>
+      </div>
+    </header>
+
+    <section class="banner" id="banner" aria-live="polite">
+      <div>
+        <p class="eyebrow"><span class="live-dot"></span> Thời gian còn lại trước giờ học</p>
+        <p class="countdown" id="countdown">--:--</p>
+        <p class="banner-copy" id="banner-copy">Chọn quán để ăn xong và có mặt đúng giờ.</p>
+      </div>
+      <div class="class-pick">
+        <label>
+          Nhà học
+          <select id="building"></select>
+        </label>
+        <label>
+          Giờ vào lớp
+          <input id="next-class" type="datetime-local" />
+        </label>
+        <button id="use-next-gap" type="button" class="ghost"><span aria-hidden="true">✦</span> Gợi ý tiết còn đủ giờ ăn</button>
+      </div>
+    </section>
+
+    <main class="layout">
+      <aside class="filters" id="filters-panel">
+        <div class="filter-heading"><div><p class="mark">Tuỳ chỉnh kết quả</p><h2>Bộ lọc</h2></div><button class="text-btn filter-close" id="close-filters" type="button" aria-label="Đóng bộ lọc">×</button></div>
+        <label>
+          Khoảng cách tối đa
+          <input id="distance" type="range" min="150" max="2000" step="50" value="1200" />
+          <span id="distance-label"></span>
+        </label>
+        <label>
+          Mức giá tối đa
+          <input id="price" type="range" min="15000" max="120000" step="5000" value="50000" />
+          <span id="price-label"></span>
+        </label>
+        <label>
+          Đánh giá từ
+          <select id="rating">
+            <option value="0">Mọi mức</option>
+            <option value="3">3 sao</option>
+            <option value="4">4 sao</option>
+            <option value="4.5">4.5 sao</option>
+          </select>
+        </label>
+        <label>
+          Thời gian còn lại để ăn
+          <input id="minutes" type="range" min="20" max="180" step="5" value="90" />
+          <span id="minutes-label"></span>
+        </label>
+        <label>
+          Sắp xếp
+          <select id="sort">
+            <option value="score">Gợi ý phù hợp</option>
+            <option value="distance">Khoảng cách</option>
+            <option value="price">Giá</option>
+            <option value="rating">Đánh giá</option>
+          </select>
+        </label>
+        <p class="hint" id="filter-hint"></p>
+      </aside>
+
+      <section>
+        <div class="list-head">
+          <div><p class="mark">Lựa chọn quanh bạn</p><h2 id="list-title">Quán kịp giờ</h2></div>
+          <button class="filter-trigger" id="open-filters" type="button"><span aria-hidden="true">☷</span> Bộ lọc</button>
+        </div>
+        <p class="list-meta" id="list-meta"></p>
+        <div id="list" class="cards"></div>
+        <section id="group-panel" class="group-panel" hidden></section>
+      </section>
+    </main>
+
+    <section id="detail" class="detail" hidden></section>
+    <section id="join" class="join" hidden></section>
+    <div id="lightbox" class="lightbox" hidden>
+      <button type="button" id="lightbox-close" aria-label="Đóng ảnh">×</button>
+      <img id="lightbox-img" alt="" />
+    </div>
+    <nav class="mobile-nav" aria-label="Điều hướng nhanh">
+      <button class="mobile-nav-item active" type="button" data-nav="personal"><span aria-hidden="true">⌂</span><small>Khám phá</small></button>
+      <button class="mobile-nav-item" type="button" data-nav="group"><span aria-hidden="true">♧</span><small>Đi cùng nhóm</small></button>
+      <button class="mobile-nav-item" type="button" data-nav="filters"><span aria-hidden="true">☷</span><small>Bộ lọc</small></button>
+    </nav>
+    <div id="filter-scrim" class="filter-scrim" hidden></div>
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

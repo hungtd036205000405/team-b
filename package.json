@@ -1,0 +1,9 @@
+{
+  "name": "hust-lunch-team-b",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node tests/phase2-flow.mjs"
+  }
+}
