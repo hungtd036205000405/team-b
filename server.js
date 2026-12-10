@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { restaurants as seedRestaurants } from "./data/restaurants.js";
+import { demoGroups } from "./data/demo-groups.js";
 import { connectSupabase, hasSupabaseConfig } from "./data/supabase.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -474,6 +475,12 @@ export function createServer(state = loadStore(), options = {}) {
         const payload = groupPayload(state, group);
         return send(res, 201, { ...payload, member: host });
       }
+      if (url.pathname === "/api/groups/demo" && req.method === "GET") {
+        const groups = state.groups
+          .filter((group) => group.isDemo)
+          .map((group) => groupPayload(state, group));
+        return send(res, 200, { groups });
+      }
       const groupMatch = url.pathname.match(/^\/api\/groups\/([^/]+)$/);
       if (groupMatch && req.method === "GET") {
         const group = state.groups.find((item) => item.code === groupMatch[1]);
@@ -559,7 +566,7 @@ if (isDirectRun) {
     let state;
     let persistence = null;
     if (hasSupabaseConfig()) {
-      const connected = await connectSupabase(seedRestaurants);
+      const connected = await connectSupabase(seedRestaurants, demoGroups);
       state = connected.state;
       persistence = connected;
       console.log(`Supabase connected: ${state.restaurants.length} quán, ${state.groups.length} nhóm.`);

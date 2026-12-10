@@ -62,7 +62,7 @@ function fromRestaurantRow(row, reviews) {
   };
 }
 
-export async function connectSupabase(seedRestaurants, env = process.env) {
+export async function connectSupabase(seedRestaurants, seedGroups = [], env = process.env) {
   if (!hasSupabaseConfig(env)) throw new Error(`Thiếu cấu hình Supabase: ${requiredEnv.join(" và ")}`);
   const baseUrl = env.SUPABASE_URL.replace(/\/+$/, "");
   const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
@@ -107,6 +107,11 @@ export async function connectSupabase(seedRestaurants, env = process.env) {
     method: "POST",
     headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
     body: JSON.stringify(seedReviews)
+  });
+  await request("lunch_groups?on_conflict=code", {
+    method: "POST",
+    headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+    body: JSON.stringify(seedGroups.map((group) => ({ code: group.code, data: group })))
   });
 
   const [restaurantRows, reviewRows, groupRows] = await Promise.all([

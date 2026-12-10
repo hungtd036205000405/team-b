@@ -22,7 +22,19 @@ const definitions = [
   ["banh-da-cua-hai-ba", "Bánh Đa Cua Hai Bà", "Bánh đa cua", "9 Trần Đại Nghĩa", 21.0056, 105.8457, 35000, 19, 8, "Bánh đa cua", "Bánh đa chả lá lốt", "Bánh đa đỏ, riêu cua và rau muống."],
   ["chao-suon-dem", "Cháo Sườn Ngõ Nhỏ", "Cháo", "Ngõ 40 Tạ Quang Bửu", 21.0037, 105.8468, 22000, 14, 5, "Cháo sườn quẩy", "Cháo trứng", "Cháo nóng, hợp bữa nhẹ giữa các tiết."],
   ["pho-cuon-truong-chinh", "Phở Cuốn Sinh Viên", "Phở cuốn", "50 Giải Phóng", 21.0015, 105.842, 45000, 22, 9, "Phở cuốn bò", "Phở chiên phồng", "Bò xào rau thơm cuốn bánh phở."],
-  ["bun-moc-c1", "Bún Mọc Nhà C1", "Bún mọc", "Khu tập thể Bách Khoa, ngõ 17 Tạ Quang Bửu", 21.0058, 105.8471, 30000, 17, 7, "Bún mọc sườn", "Bún mọc giò", "Nước dùng nhẹ, mọc và sườn ninh mềm."]
+  ["bun-moc-c1", "Bún Mọc Nhà C1", "Bún mọc", "Khu tập thể Bách Khoa, ngõ 17 Tạ Quang Bửu", 21.0058, 105.8471, 30000, 17, 7, "Bún mọc sườn", "Bún mọc giò", "Nước dùng nhẹ, mọc và sườn ninh mềm."],
+  ["bun-ca-ngo-105", "Bún Cá Ngõ 105", "Bún cá", "105 Lê Thanh Nghị", 21.0018, 105.8491, 35000, 19, 8, "Bún cá rô", "Bún cá thập cẩm", "Cá chiên giòn, dọc mùng và nước dùng chua nhẹ."],
+  ["pho-bo-ta-quang-buu", "Phở Bò Tạ Quang Bửu", "Phở bò", "40 Tạ Quang Bửu", 21.0048, 105.8437, 40000, 20, 9, "Phở bò tái", "Phở bò chín", "Bánh phở mềm, nước dùng thơm quế hồi."],
+  ["mien-ga-dai-co-viet", "Miến Gà Đại Cồ Việt", "Miến gà", "29 Đại Cồ Việt", 21.0065, 105.8416, 33000, 18, 8, "Miến gà ta", "Miến măng gà", "Miến dong, gà xé và rau thơm."],
+  ["bun-oc-ba-thu", "Bún Ốc Bà Thu", "Bún ốc", "Ngõ 32 Trần Đại Nghĩa", 21.0057, 105.8427, 38000, 22, 10, "Bún ốc nóng", "Bún ốc nguội", "Ốc, cà chua và rau sống theo mùa."],
+  ["com-rang-ngo-9", "Cơm Rang Ngõ 9", "Cơm rang", "9 Lê Thanh Nghị", 21.003, 105.8477, 32000, 16, 7, "Cơm rang dưa bò", "Cơm rang gà", "Cơm rang tơi, ăn kèm dưa góp."],
+  ["banh-goi-co-hoa", "Bánh Gối Cô Hoa", "Ăn vặt", "14 Trần Đại Nghĩa", 21.006, 105.844, 22000, 14, 5, "Bánh gối 2 chiếc", "Nem chua rán", "Đồ chiên nóng, phù hợp bữa nhẹ nhanh."],
+  ["com-chay-tu-te", "Cơm Chay Từ Tế", "Cơm chay", "8 Tạ Quang Bửu", 21.0035, 105.8448, 28000, 17, 6, "Cơm chay ngày", "Bún trộn chay", "Món chay thay đổi theo ngày, nhiều rau."],
+  ["bun-dau-ngo-40", "Bún Đậu Ngõ 40", "Bún đậu", "40 Lê Thanh Nghị", 21.0021, 105.8453, 45000, 25, 11, "Mẹt bún đậu nhỏ", "Bún đậu chả cốm", "Đậu rán, chả cốm và bún lá."],
+  ["ga-ran-sinh-vien", "Gà Rán Sinh Viên", "Gà rán", "55 Giải Phóng", 21.0009, 105.8428, 39000, 18, 8, "Cơm gà giòn", "Gà rán 2 miếng", "Gà giòn, phần cơm gọn cho giờ nghỉ trưa."],
+  ["mi-cay-cap-do", "Mì Cay Cấp Độ", "Mì cay", "20 Lê Thanh Nghị", 21.0027, 105.8487, 45000, 24, 12, "Mì cay bò", "Mì cay hải sản", "Chọn cấp độ cay, có thể gọi ít cay."],
+  ["che-sua-chua-hoa-qua", "Chè & Sữa Chua Hoa Quả", "Tráng miệng", "Ngõ 36 Lê Thanh Nghị", 21.0032, 105.8494, 25000, 12, 4, "Chè thập cẩm", "Sữa chua hoa quả", "Món mát và đồ ăn nhẹ sau bữa chính."],
+  ["banh-da-tron-d9", "Bánh Đa Trộn Cổng D9", "Bánh đa trộn", "Cổng D9, Tạ Quang Bửu", 21.0041, 105.8428, 27000, 13, 4, "Bánh đa trộn bò", "Bánh đa trộn nem", "Món trộn nhiều rau, có thể mang đi."]
 ];
 
 export const demoRestaurants = definitions.map((row, index) => {

@@ -369,6 +369,7 @@ function renderGroup() {
         </div>
         <button class="primary" type="submit">Tạo link mời</button>
       </form>
+      <div id="demo-groups" class="demo-groups"></div>
     `;
     els.groupPanel.querySelector("#create-group").addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -379,6 +380,22 @@ function renderGroup() {
       await switchMode("group");
       listen(payload.code);
     });
+    api("/api/groups/demo").then(({ groups }) => {
+      const target = els.groupPanel.querySelector("#demo-groups");
+      if (!target || !groups.length) return;
+      target.innerHTML = `
+        <div class="demo-group-heading"><div><p class="mark">Dữ liệu minh họa</p><h3>Thử phòng bình chọn</h3></div><span>${groups.length} phòng</span></div>
+        <div class="demo-group-list">
+          ${groups.map((item) => `
+            <article class="demo-group-card">
+              <div><strong>${escapeHtml(item.name)}</strong><small>Mã ${escapeHtml(item.code)} · ${item.members.length} thành viên · ${item.votes.length} lượt chọn</small></div>
+              <button class="ghost demo-join" type="button" data-demo-code="${escapeHtml(item.code)}">${item.status === "confirmed" ? "Xem kết quả" : "Vào phòng"}</button>
+            </article>
+          `).join("")}
+        </div>
+      `;
+      target.querySelectorAll("[data-demo-code]").forEach((button) => button.addEventListener("click", () => openJoin(button.dataset.demoCode)));
+    }).catch(() => {});
     return;
   }
   const maxVotes = Math.max(1, ...group.tally.map((row) => row.votes));

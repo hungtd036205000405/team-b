@@ -20,7 +20,7 @@ Mở `http://localhost:4173`. Nếu chưa có `.env`, app chạy bằng dữ li�
 4. Điền `SUPABASE_URL` và key server-side dạng `sb_secret_...` (hoặc legacy `service_role` JWT) vào `SUPABASE_SERVICE_ROLE_KEY` trong `.env`, lấy tại **Project Settings → API Keys**. Chỉ dùng key bí mật ở server; không đặt key này trong `public/` hoặc chia sẻ công khai.
 5. Chạy lại `npm start`. Khi khởi động, server thêm dữ liệu quán và review mẫu nếu chưa có, rồi tải restaurants, reviews và nhóm từ Supabase.
 
-Các đánh giá mới được ghi vào `reviews`; trạng thái phòng nhóm được ghi vào `lunch_groups`. Dữ liệu quán ban đầu nằm trong `data/restaurants.js` và được nạp một lần vào project Supabase. Mười hai quán bổ sung cùng review có gắn nhãn dữ liệu mẫu để phân biệt với đánh giá thực tế.
+Các đánh giá mới được ghi vào `reviews`; trạng thái phòng nhóm được ghi vào `lunch_groups`. Dữ liệu quán ban đầu nằm trong `data/restaurants.js` và được nạp một lần vào project Supabase. Hai mươi bốn quán bổ sung cùng review và ba phòng nhóm minh họa đều có nhãn demo để phân biệt với nội dung thực tế.
 
 ## Dữ liệu và quyền truy cập
 
