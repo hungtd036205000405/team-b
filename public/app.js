@@ -85,7 +85,7 @@ async function init() {
     els.building.innerHTML = state.buildings.map((b) => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join("");
     if (savedClass?.building) els.building.value = savedClass.building;
     const savedTime = savedClass?.nextClassAt ? Date.parse(savedClass.nextClassAt) : NaN;
-    els.nextClass.value = Number.isFinite(savedTime) && savedTime > Date.now() + 10 * 60000
+    els.nextClass.value = Number.isFinite(savedTime) && savedTime > Date.now() + 35 * 60000
       ? savedClass.nextClassAt
       : toLocalInput(suggestClass(new Date(), 1));
 
@@ -386,7 +386,21 @@ function renderList() {
 
   els.listMeta.textContent = `${shops.length} quán phù hợp`;
   if (!shops.length) {
-    els.list.innerHTML = `<div class="panel-card"><p>Không tìm thấy quán phù hợp. Hãy thử nới rộng bộ lọc hoặc đổi chip tìm kiếm.</p></div>`;
+    els.list.innerHTML = `
+      <div class="panel-card">
+        <p style="margin:0 0 10px">Không tìm thấy quán phù hợp với khung giờ hoặc bộ lọc hiện tại.</p>
+        <button type="button" class="btn-primary" id="empty-reset-btn">Gợi ý tiết & Xem tất cả quán</button>
+      </div>
+    `;
+    $("#empty-reset-btn").onclick = () => {
+      state.chip = "all";
+      state.search = "";
+      els.searchInput.value = "";
+      document.querySelectorAll(".chip").forEach((b) => b.classList.toggle("active", b.dataset.chip === "all"));
+      els.nextClass.value = toLocalInput(suggestClass(new Date(), 1));
+      savePreferences();
+      refresh();
+    };
     return;
   }
 
