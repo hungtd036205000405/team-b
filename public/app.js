@@ -82,6 +82,7 @@ const state = {
   session: loadJson(SESSION_KEY, {}),
   theme: localStorage.getItem(THEME_KEY) || "light",
   lang: localStorage.getItem(LANG_KEY) || "vi",
+  groupGuideCollapsed: false,
   stream: null
 };
 
@@ -109,9 +110,9 @@ async function init() {
     state.user = meData.user || null;
     renderAuthUI();
     renderIcons();
-    if ($("#hide-group-guide")) {
-      $("#hide-group-guide").onclick = () => {
-        localStorage.setItem("team-b-group-guide-hidden", "1");
+    if ($("#toggle-group-guide")) {
+      $("#toggle-group-guide").onclick = () => {
+        state.groupGuideCollapsed = !state.groupGuideCollapsed;
         renderGroupPanel();
       };
     }
@@ -156,9 +157,9 @@ async function init() {
     els.appMain.hidden = false;
     els.bottomNav.hidden = false;
     renderIcons();
-    if ($("#hide-group-guide")) {
-      $("#hide-group-guide").onclick = () => {
-        localStorage.setItem("team-b-group-guide-hidden", "1");
+    if ($("#toggle-group-guide")) {
+      $("#toggle-group-guide").onclick = () => {
+        state.groupGuideCollapsed = !state.groupGuideCollapsed;
         renderGroupPanel();
       };
     }
@@ -228,9 +229,9 @@ function bind() {
     input.type = isHidden ? "text" : "password";
     $("#toggle-password").innerHTML = `<i data-lucide="${isHidden ? "eye-off" : "eye"}" class="icon-sm"></i>`;
     renderIcons();
-    if ($("#hide-group-guide")) {
-      $("#hide-group-guide").onclick = () => {
-        localStorage.setItem("team-b-group-guide-hidden", "1");
+    if ($("#toggle-group-guide")) {
+      $("#toggle-group-guide").onclick = () => {
+        state.groupGuideCollapsed = !state.groupGuideCollapsed;
         renderGroupPanel();
       };
     }
@@ -380,7 +381,10 @@ function switchTab(tab) {
   $("#nav-account-mobile").classList.toggle("active", tab === "account");
 
   if (tab === "explore" && !state.result) refresh().catch(() => {});
-  if (tab === "group") renderGroupPanel();
+  if (tab === "group") {
+    state.groupGuideCollapsed = false;
+    renderGroupPanel();
+  }
   if (tab === "account") renderAccountPanel();
 }
 
@@ -398,9 +402,9 @@ function renderAuthUI() {
     els.userAvatar.style.background = "#64748b";
     els.userLabel.textContent = "Đăng nhập";
     renderIcons();
-    if ($("#hide-group-guide")) {
-      $("#hide-group-guide").onclick = () => {
-        localStorage.setItem("team-b-group-guide-hidden", "1");
+    if ($("#toggle-group-guide")) {
+      $("#toggle-group-guide").onclick = () => {
+        state.groupGuideCollapsed = !state.groupGuideCollapsed;
         renderGroupPanel();
       };
     }
@@ -754,9 +758,9 @@ function openAuthModal(defaultTab = "login", onSuccess = null) {
       </div>
     `;
     renderIcons();
-    if ($("#hide-group-guide")) {
-      $("#hide-group-guide").onclick = () => {
-        localStorage.setItem("team-b-group-guide-hidden", "1");
+    if ($("#toggle-group-guide")) {
+      $("#toggle-group-guide").onclick = () => {
+        state.groupGuideCollapsed = !state.groupGuideCollapsed;
         renderGroupPanel();
       };
     }
@@ -769,9 +773,9 @@ function openAuthModal(defaultTab = "login", onSuccess = null) {
       inp.type = isHidden ? "text" : "password";
       $("#modal-toggle-pw").innerHTML = `<i data-lucide="${isHidden ? "eye-off" : "eye"}" class="icon-sm"></i>`;
       renderIcons();
-    if ($("#hide-group-guide")) {
-      $("#hide-group-guide").onclick = () => {
-        localStorage.setItem("team-b-group-guide-hidden", "1");
+    if ($("#toggle-group-guide")) {
+      $("#toggle-group-guide").onclick = () => {
+        state.groupGuideCollapsed = !state.groupGuideCollapsed;
         renderGroupPanel();
       };
     }
@@ -1027,8 +1031,8 @@ async function syncGroupRoom() {
 }
 
 function renderGroupStepper(activeStep) {
-  if (localStorage.getItem("team-b-group-guide-hidden")) return "";
   const isEn = state.lang === "en";
+  const collapsed = state.groupGuideCollapsed;
   const steps = isEn
     ? [
         ["Create or join", "Enter a group name or paste an invite code."],
@@ -1044,25 +1048,30 @@ function renderGroupStepper(activeStep) {
       ];
   return `
     <div class="panel-card group-guide-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;${collapsed ? "" : "margin-bottom:10px"}">
         <p class="eyebrow" style="margin:0"><i data-lucide="compass" class="icon-xs"></i> ${isEn ? "Step-by-step guide" : "Hướng dẫn thao tác nhóm ăn"}</p>
-        <button type="button" class="text-link" id="hide-group-guide">${isEn ? "Hide" : "Ẩn hướng dẫn"}</button>
+        <button type="button" class="btn-secondary" id="toggle-group-guide" style="padding:4px 10px;font-size:12px" aria-expanded="${!collapsed}">
+          <i data-lucide="${collapsed ? "chevron-down" : "chevron-up"}" class="icon-xs"></i>
+          <span>${collapsed ? (isEn ? "Expand" : "Mở rộng") : (isEn ? "Collapse" : "Thu gọn")}</span>
+        </button>
       </div>
-      <div class="group-stepper">
-        ${steps.map(([title, desc], i) => {
-          const num = i + 1;
-          const cls = num === activeStep ? "is-active" : num < activeStep ? "is-done" : "";
-          return `
-            <div class="stepper-item ${cls}">
-              <span class="guide-num">${num < activeStep ? "✓" : num}</span>
-              <div>
-                <strong style="font-size:13px;display:block">${title}</strong>
-                <span class="card-sub">${desc}</span>
+      ${collapsed ? "" : `
+        <div class="group-stepper">
+          ${steps.map(([title, desc], i) => {
+            const num = i + 1;
+            const cls = num === activeStep ? "is-active" : num < activeStep ? "is-done" : "";
+            return `
+              <div class="stepper-item ${cls}">
+                <span class="guide-num">${num < activeStep ? "✓" : num}</span>
+                <div>
+                  <strong style="font-size:13px;display:block">${title}</strong>
+                  <span class="card-sub">${desc}</span>
+                </div>
               </div>
-            </div>
-          `;
-        }).join("")}
-      </div>
+            `;
+          }).join("")}
+        </div>
+      `}
     </div>
   `;
 }
@@ -1219,9 +1228,9 @@ async function renderGroupPanel() {
     `;
 
     renderIcons();
-    if ($("#hide-group-guide")) {
-      $("#hide-group-guide").onclick = () => {
-        localStorage.setItem("team-b-group-guide-hidden", "1");
+    if ($("#toggle-group-guide")) {
+      $("#toggle-group-guide").onclick = () => {
+        state.groupGuideCollapsed = !state.groupGuideCollapsed;
         renderGroupPanel();
       };
     }
@@ -1306,9 +1315,9 @@ async function renderGroupPanel() {
   `;
 
   renderIcons();
-  if ($("#hide-group-guide")) {
-    $("#hide-group-guide").onclick = () => {
-      localStorage.setItem("team-b-group-guide-hidden", "1");
+  if ($("#toggle-group-guide")) {
+    $("#toggle-group-guide").onclick = () => {
+      state.groupGuideCollapsed = !state.groupGuideCollapsed;
       renderGroupPanel();
     };
   }
