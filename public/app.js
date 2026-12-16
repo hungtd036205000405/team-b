@@ -543,11 +543,23 @@ async function openDetail(id) {
       <div class="review-list">
         ${shop.reviews.slice(0, 4).map((r) => `
           <div class="review-item" style="flex-direction:column;align-items:flex-start">
-            <strong>${escapeHtml(r.author)} · ★ ${r.stars}</strong>
+            <strong>${escapeHtml(r.author)} · <i data-lucide="star" class="icon-xs"></i> ${r.stars}</strong>
             <span class="card-sub">${escapeHtml(r.text)}</span>
           </div>
         `).join("")}
       </div>
+      <form id="review-form" class="form-stack" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">
+        <h4 style="margin:0">Viết đánh giá của bạn</h4>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+          <label class="input-field">Sao <select id="rv-stars"><option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option></select></label>
+          <label class="input-field">Tốc độ <select id="rv-speed"><option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option></select></label>
+          <label class="input-field">Vệ sinh <select id="rv-hygiene"><option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option></select></label>
+        </div>
+        <div class="input-field">
+          <input type="text" id="rv-text" minlength="5" placeholder="Nhận xét ngắn (tối thiểu 5 ký tự)..." required />
+        </div>
+        <button type="submit" class="btn-primary">Gửi đánh giá</button>
+      </form>
     </div>
   `;
   els.detail.showModal();
@@ -556,6 +568,31 @@ async function openDetail(id) {
   $("#detail-report-status").onclick = () => {
     els.detail.close();
     openStatusModal(shop.id);
+  };
+  $("#review-form").onsubmit = async (e) => {
+    e.preventDefault();
+    if (!state.user) {
+      els.detail.close();
+      showToast("Vui lòng đăng nhập để gửi đánh giá.");
+      openAuthModal("login", () => openDetail(shop.id));
+      return;
+    }
+    try {
+      await api(`/api/restaurants/${shop.id}/reviews`, {
+        method: "POST",
+        body: JSON.stringify({
+          stars: Number($("#rv-stars").value),
+          speed: Number($("#rv-speed").value),
+          hygiene: Number($("#rv-hygiene").value),
+          text: $("#rv-text").value.trim()
+        })
+      });
+      showToast("Cảm ơn bạn đã gửi đánh giá!");
+      await refresh();
+      openDetail(shop.id);
+    } catch (err) {
+      showToast(err.message);
+    }
   };
 }
 

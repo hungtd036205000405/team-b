@@ -4,6 +4,6 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "node tests/phase2-flow.mjs"
+    "test": "node tests/phase2-flow.mjs && node tests/auth-flow.mjs"
   }
 }

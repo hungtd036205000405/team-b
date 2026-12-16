@@ -287,10 +287,26 @@ export function publicShop(shop, building, windowInfo, when) {
   return { ...view, menu: shop.menu, reviews };
 }
 
+const SECURITY_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Permissions-Policy": "geolocation=(), camera=(), microphone=()"
+};
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
-    req.on("data", (chunk) => chunks.push(chunk));
+    let totalBytes = 0;
+    req.on("data", (chunk) => {
+      totalBytes += chunk.length;
+      if (totalBytes > 65536) {
+        req.destroy();
+        reject(Object.assign(new Error("Dữ liệu gửi lên quá lớn."), { status: 413 }));
+        return;
+      }
+      chunks.push(chunk);
+    });
     req.on("end", () => {
       if (!chunks.length) return resolve({});
       try {
@@ -306,6 +322,7 @@ function readBody(req) {
 function send(res, status, body) {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
+    ...SECURITY_HEADERS,
     "Content-Type": "application/json; charset=utf-8",
     "Content-Length": Buffer.byteLength(payload),
     "Cache-Control": "no-store"
@@ -400,8 +417,16 @@ function serveStatic(req, res, url) {
     fs.createReadStream(index).pipe(res);
     return;
   }
-  const types = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8" };
-  res.writeHead(200, { "Content-Type": types[path.extname(filePath)] || "application/octet-stream" });
+  const types = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".svg": "image/svg+xml"
+  };
+  res.writeHead(200, {
+    ...SECURITY_HEADERS,
+    "Content-Type": types[path.extname(filePath)] || "application/octet-stream"
+  });
   fs.createReadStream(filePath).pipe(res);
 }
 
@@ -473,8 +498,22 @@ export function createRequestHandler(state = loadStore(), options = {}) {
     };
   }
 
+  const rateBuckets = new Map();
+  function checkRateLimit(req, limit = 25, windowMs = 60000) {
+    const ip = String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "unknown").split(",")[0].trim();
+    const now = Date.now();
+    const bucket = rateBuckets.get(ip) || { count: 0, resetAt: now + windowMs };
+    if (now > bucket.resetAt) {
+      bucket.count = 0;
+      bucket.resetAt = now + windowMs;
+    }
+    bucket.count += 1;
+    rateBuckets.set(ip, bucket);
+    return bucket.count <= limit;
+  }
+
   function sendWithCookie(res, status, data, cookieValue) {
-    const headers = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" };
+    const headers = { ...SECURITY_HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" };
     if (cookieValue !== undefined) headers["Set-Cookie"] = cookieValue;
     res.writeHead(status, headers);
     res.end(JSON.stringify(data));
@@ -503,7 +542,7 @@ export function createRequestHandler(state = loadStore(), options = {}) {
   return async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
     try {
-      if (url.pathname === "/api/health") return send(res, 200, { ok: true });
+      if (url.pathname === "/api/health") return send(res, 200, { ok: true, supabase: hasSupabaseConfig(), timestamp: new Date().toISOString() });
       if (url.pathname === "/api/auth/me" && req.method === "GET") {
         const { user, expired } = await getCurrentUser(req);
         if (expired) {
@@ -512,6 +551,7 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         return send(res, 200, { user, expired: false });
       }
       if (url.pathname === "/api/auth/register" && req.method === "POST") {
+        if (!checkRateLimit(req)) return send(res, 429, { error: "Quá nhiều yêu cầu, vui lòng thử lại sau 1 phút." });
         const body = await readBody(req);
         const email = String(body.email || "").trim().toLowerCase();
         const username = String(body.username || "").trim().toLowerCase();
@@ -576,6 +616,7 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         return sendWithCookie(res, 201, { user }, buildSessionCookie(req, token, SESSION_TTL_SECONDS));
       }
       if (url.pathname === "/api/auth/login" && req.method === "POST") {
+        if (!checkRateLimit(req)) return send(res, 429, { error: "Quá nhiều lần đăng nhập, vui lòng thử lại sau 1 phút." });
         const body = await readBody(req);
         const rawUsername = String(body.username || "").trim();
         if (rawUsername.includes("@") || !/^[a-z0-9_]{3,24}$/i.test(rawUsername)) {
