@@ -84,7 +84,10 @@ async function init() {
     state.buildings = buildingData.buildings || [];
     els.building.innerHTML = state.buildings.map((b) => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join("");
     if (savedClass?.building) els.building.value = savedClass.building;
-    els.nextClass.value = savedClass?.nextClassAt || toLocalInput(suggestClass(new Date(), 1));
+    const savedTime = savedClass?.nextClassAt ? Date.parse(savedClass.nextClassAt) : NaN;
+    els.nextClass.value = Number.isFinite(savedTime) && savedTime > Date.now() + 10 * 60000
+      ? savedClass.nextClassAt
+      : toLocalInput(suggestClass(new Date(), 1));
 
     paintFilterLabels();
     bind();
@@ -318,6 +321,7 @@ function switchTab(tab) {
   $("#nav-group-mobile").classList.toggle("active", tab === "group");
   $("#nav-account-mobile").classList.toggle("active", tab === "account");
 
+  if (tab === "explore" && !state.result) refresh().catch(() => {});
   if (tab === "group") renderGroupPanel();
   if (tab === "account") renderAccountPanel();
 }
