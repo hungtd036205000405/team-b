@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#059669" />
+    <title>Kịp giờ · Ăn trưa Bách Khoa</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js" defer></script>
+  </head>
+  <body>
+    <!-- Minimalist Splash / Session Restore Screen -->
+    <div id="app-splash" class="app-splash">
+      <div class="splash-card">
+        <div class="brand-logo splash-logo" aria-hidden="true">
+          <i data-lucide="clock" class="icon-lg"></i>
+        </div>
+        <p class="splash-title">Kịp giờ</p>
+        <p class="splash-sub">Đang kiểm tra phiên đăng nhập...</p>
+      </div>
+    </div>
+
+    <header class="topbar" hidden>
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-logo" aria-hidden="true">
+            <i data-lucide="clock" class="icon-md"></i>
+          </div>
+          <div>
+            <h1>Kịp giờ</h1>
+            <p class="brand-sub">Ăn trưa Bách Khoa</p>
+          </div>
+        </div>
+
+        <nav class="desktop-nav" aria-label="Điều hướng chính">
+          <button id="nav-explore-desktop" type="button" class="nav-pill active">
+            <i data-lucide="store" class="icon-sm"></i>
+            <span>Tìm quán</span>
+          </button>
+          <button id="nav-group-desktop" type="button" class="nav-pill">
+            <i data-lucide="users" class="icon-sm"></i>
+            <span>Nhóm ăn</span>
+          </button>
+        </nav>
+
+        <div class="topbar-actions">
+          <div class="countdown-chip" title="Thời gian còn lại trước giờ học">
+            <span class="live-dot"></span>
+            <span id="countdown">--:--</span>
+          </div>
+          <button id="auth-btn" type="button" class="user-chip">
+            <span class="user-avatar" id="user-avatar">
+              <i data-lucide="user-round" class="icon-xs"></i>
+            </span>
+            <span id="user-label">Đăng nhập</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="app-main" hidden>
+      <!-- Enterprise Landing + Auth View -->
+      <section id="view-landing" class="landing-view" hidden>
+        <div class="landing-hero">
+          <div class="landing-badge">
+            <i data-lucide="map-pin" class="icon-xs"></i>
+            <span>HUST Campus · Nền tảng ăn trưa sinh viên</span>
+          </div>
+          <h2 class="landing-title">Ăn ngon đúng giờ,<br /><span>cùng nhau vui hơn.</span></h2>
+          <p class="landing-desc">
+            Tìm quán ăn quanh Bách Khoa phù hợp với lịch học, ngân sách và thời gian của bạn. Rủ bạn bè bình chọn và chọn địa điểm ăn trưa chỉ trong vài bước.
+          </p>
+          <div class="landing-ctas">
+            <button type="button" class="btn-primary btn-lg" id="landing-cta-explore">
+              <i data-lucide="search" class="icon-sm"></i>
+              <span>Tìm quán ăn ngay</span>
+            </button>
+            <button type="button" class="btn-secondary btn-lg" id="landing-cta-group">
+              <i data-lucide="users" class="icon-sm"></i>
+              <span>Tạo nhóm ăn</span>
+            </button>
+          </div>
+          <div class="landing-gallery-mini">
+            <img src="https://images.unsplash.com/photo-1555126634-323283e090fa?auto=format&fit=crop&w=600&q=80" alt="Phở và món nước Việt Nam" loading="lazy" />
+            <img src="https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80" alt="Bữa trưa healthy đầy đủ dinh dưỡng" loading="lazy" />
+            <img src="https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&w=600&q=80" alt="Không gian ăn trưa cùng bạn bè" loading="lazy" />
+          </div>
+        </div>
+
+        <div class="landing-auth-card">
+          <div class="auth-tabs">
+            <button type="button" class="auth-tab active" id="landing-tab-login">Đăng nhập</button>
+            <button type="button" class="auth-tab" id="landing-tab-register">Đăng ký</button>
+          </div>
+          <form id="landing-auth-form" class="form-stack" novalidate>
+            <div class="input-field" id="landing-email-wrap" hidden>
+              <label for="landing-email">Email</label>
+              <input type="email" id="landing-email" placeholder="Nhập email của bạn" autocomplete="email" />
+              <span class="field-error" id="err-email" hidden></span>
+            </div>
+            <div class="input-field">
+              <label for="landing-username">Tên đăng nhập</label>
+              <input type="text" id="landing-username" placeholder="Nhập tên đăng nhập" required autocomplete="username" />
+              <span class="field-error" id="err-username" hidden></span>
+            </div>
+            <div class="input-field">
+              <label for="landing-password">Mật khẩu</label>
+              <div class="password-wrap">
+                <input type="password" id="landing-password" placeholder="Nhập mật khẩu" required autocomplete="current-password" />
+                <button type="button" class="password-toggle" id="toggle-password" aria-label="Hiện hoặc ẩn mật khẩu">
+                  <i data-lucide="eye" class="icon-sm"></i>
+                </button>
+              </div>
+              <span class="field-error" id="err-password" hidden></span>
+            </div>
+            <div class="auth-meta-row" id="auth-meta-row">
+              <button type="button" class="text-link" id="forgot-password-btn">Quên mật khẩu?</button>
+            </div>
+            <div class="field-error" id="err-form" hidden></div>
+            <button type="submit" class="btn-primary btn-lg" id="landing-auth-submit">Đăng nhập</button>
+          </form>
+          <button type="button" class="btn-ghost-link" id="landing-switch-mode">
+            <span id="landing-switch-text">Chưa có tài khoản? Đăng ký</span>
+          </button>
+          <button type="button" class="btn-ghost-link" id="landing-guest-btn">
+            <span>Xem danh sách quán công khai</span>
+            <i data-lucide="arrow-right" class="icon-xs"></i>
+          </button>
+        </div>
+      </section>
+
+      <!-- Context Banner -->
+      <section class="context-card" aria-live="polite">
+        <div class="context-info">
+          <p class="eyebrow">
+            <i data-lucide="calendar-days" class="icon-xs"></i>
+            <span>Lịch học tiếp theo</span>
+          </p>
+          <p class="banner-copy" id="banner-copy">Chọn tòa nhà và giờ vào lớp để tính thời gian an toàn.</p>
+        </div>
+        <div class="class-pick">
+          <label class="field-compact">
+            <span>Nhà học</span>
+            <select id="building"></select>
+          </label>
+          <label class="field-compact">
+            <span>Giờ vào lớp</span>
+            <input id="next-class" type="datetime-local" />
+          </label>
+          <button id="use-next-gap" type="button" class="btn-soft">
+            <i data-lucide="clock" class="icon-sm"></i>
+            <span>Gợi ý tiết</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- View 1: Tìm quán & Tình hình realtime -->
+      <section id="view-explore" class="view-section">
+        <div class="search-bar-row">
+          <div class="search-input-wrap">
+            <i data-lucide="search" class="search-icon icon-sm"></i>
+            <input id="search-input" type="search" placeholder="Tìm quán ăn, món ăn hoặc địa điểm..." />
+          </div>
+          <button id="open-filters" type="button" class="btn-outline">
+            <i data-lucide="sliders-horizontal" class="icon-sm"></i>
+            <span>Bộ lọc</span>
+          </button>
+          <button id="refresh-live" type="button" class="btn-outline" title="Làm mới tình hình quán">
+            <i data-lucide="refresh-cw" class="icon-sm"></i>
+            <span>Live</span>
+          </button>
+        </div>
+
+        <div class="quick-chips" role="group" aria-label="Lọc nhanh">
+          <button type="button" class="chip active" data-chip="all">Tất cả</button>
+          <button type="button" class="chip" data-chip="fits">Kịp giờ</button>
+          <button type="button" class="chip" data-chip="quiet">Vắng khách</button>
+          <button type="button" class="chip" data-chip="cheap">Dưới 35k</button>
+          <button type="button" class="chip" data-chip="near">Gần nhất</button>
+        </div>
+
+        <div class="list-header">
+          <h2 id="list-title">Quán gợi ý quanh bạn</h2>
+          <p class="list-meta" id="list-meta"></p>
+        </div>
+
+        <div id="list" class="cards-grid"></div>
+      </section>
+
+      <!-- View 2: Rủ bạn bè đặt quán chung -->
+      <section id="view-group" class="view-section" hidden>
+        <section id="group-panel" class="group-panel"></section>
+      </section>
+
+      <!-- View 3: Tài khoản (Mobile tab) -->
+      <section id="view-account" class="view-section" hidden>
+        <div id="account-panel" class="account-panel"></div>
+      </section>
+    </main>
+
+    <!-- Filter Drawer / Sheet -->
+    <aside class="filters-drawer" id="filters-panel" hidden>
+      <div class="drawer-backdrop" id="filters-backdrop"></div>
+      <div class="drawer-sheet">
+        <div class="drawer-head">
+          <h3>Bộ lọc chi tiết</h3>
+          <button class="icon-btn" id="close-filters" type="button" aria-label="Đóng">
+            <i data-lucide="x" class="icon-sm"></i>
+          </button>
+        </div>
+        <div class="drawer-body">
+          <label class="range-field">
+            <span>Khoảng cách tối đa: <strong id="distance-label"></strong></span>
+            <input id="distance" type="range" min="150" max="2000" step="50" value="1200" />
+          </label>
+          <label class="range-field">
+            <span>Mức giá tối đa: <strong id="price-label"></strong></span>
+            <input id="price" type="range" min="15000" max="120000" step="5000" value="50000" />
+          </label>
+          <label class="select-field">
+            <span>Đánh giá tối thiểu</span>
+            <select id="rating">
+              <option value="0">Mọi mức</option>
+              <option value="3">Từ 3.0 sao</option>
+              <option value="4">Từ 4.0 sao</option>
+              <option value="4.5">Từ 4.5 sao</option>
+            </select>
+          </label>
+          <label class="range-field">
+            <span>Tổng thời gian tối đa: <strong id="minutes-label"></strong></span>
+            <input id="minutes" type="range" min="20" max="180" step="5" value="90" />
+          </label>
+          <label class="select-field">
+            <span>Sắp xếp theo</span>
+            <select id="sort">
+              <option value="score">Gợi ý phù hợp nhất</option>
+              <option value="distance">Khoảng cách gần nhất</option>
+              <option value="price">Giá thấp đến cao</option>
+              <option value="rating">Đánh giá cao nhất</option>
+            </select>
+          </label>
+          <p class="hint" id="filter-hint"></p>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Bottom Navigation (Mobile) -->
+    <nav class="bottom-nav" aria-label="Thanh điều hướng dưới" hidden>
+      <button id="nav-explore-mobile" type="button" class="bottom-nav-btn active">
+        <i data-lucide="store" class="icon-md"></i>
+        <span>Tìm quán</span>
+      </button>
+      <button id="nav-group-mobile" type="button" class="bottom-nav-btn">
+        <i data-lucide="users" class="icon-md"></i>
+        <span>Nhóm ăn</span>
+      </button>
+      <button id="nav-account-mobile" type="button" class="bottom-nav-btn">
+        <i data-lucide="user-round" class="icon-md"></i>
+        <span>Tài khoản</span>
+      </button>
+    </nav>
+
+    <!-- Modals -->
+    <dialog id="detail" class="sheet-modal"></dialog>
+    <dialog id="status-modal" class="sheet-modal"></dialog>
+    <dialog id="auth-modal" class="sheet-modal"></dialog>
+    <dialog id="forgot-modal" class="sheet-modal"></dialog>
+    <dialog id="join" class="sheet-modal"></dialog>
+    <dialog id="lightbox" class="lightbox">
+      <button class="lightbox-close" type="button" aria-label="Đóng ảnh">
+        <i data-lucide="x" class="icon-sm"></i>
+      </button>
+      <img id="lightbox-img" alt="" />
+    </dialog>
+
+    <div id="toast" class="toast" hidden></div>
+
+    <footer class="app-footer">
+      <div class="footer-inner">
+        <div class="brand">
+          <div class="brand-logo" aria-hidden="true">
+            <i data-lucide="clock" class="icon-md"></i>
+          </div>
+          <div>
+            <strong>Kịp giờ · Ăn trưa Bách Khoa</strong>
+            <p class="brand-sub">Tìm quán ăn phù hợp lịch học và bình chọn nhóm cho sinh viên HUST.</p>
+          </div>
+        </div>
+        <p class="brand-sub">© 2026 Kịp giờ · Team B</p>
+      </div>
+    </footer>
+
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

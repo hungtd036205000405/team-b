@@ -1,0 +1,925 @@
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { restaurants as seedRestaurants } from "./data/restaurants.js";
+import { demoGroups } from "./data/demo-groups.js";
+import { connectSupabase, hasSupabaseConfig } from "./data/supabase.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.PORT || 4173);
+const PUBLIC_DIR = path.join(__dirname, "public");
+const STORE_PATH = path.join(__dirname, "data", "store.json");
+
+export const BUILDINGS = [
+  { id: "D9", name: "Nhà D9", lat: 21.00405, lng: 105.84305 },
+  { id: "D8", name: "Nhà D8", lat: 21.0047, lng: 105.8444 },
+  { id: "C1", name: "Nhà C1", lat: 21.00585, lng: 105.84605 },
+  { id: "C3", name: "Nhà C3", lat: 21.0064, lng: 105.8447 },
+  { id: "TV", name: "Thư viện Tạ Quang Bửu", lat: 21.0052, lng: 105.8454 },
+  { id: "CONG", name: "Cổng Đại Cồ Việt", lat: 21.00735, lng: 105.8427 }
+];
+
+const BUFFER_MINUTES = 8;
+const WALK_METERS_PER_MINUTE = 70;
+
+function cloneSeed() {
+  return structuredClone(seedRestaurants);
+}
+
+function loadStore() {
+  const restaurants = cloneSeed();
+  let groups = [];
+  if (fs.existsSync(STORE_PATH)) {
+    try {
+      const saved = JSON.parse(fs.readFileSync(STORE_PATH, "utf8"));
+      const extra = saved.reviews || {};
+      for (const shop of restaurants) {
+        if (Array.isArray(extra[shop.id])) shop.reviews = extra[shop.id];
+      }
+      if (Array.isArray(saved.groups)) groups = saved.groups;
+    } catch {
+      groups = [];
+    }
+  }
+  return { restaurants, groups };
+}
+
+function persist(state, storePath = STORE_PATH) {
+  if (!storePath) return;
+  const reviews = {};
+  for (const shop of state.restaurants) reviews[shop.id] = shop.reviews;
+  fs.writeFileSync(storePath, JSON.stringify({ reviews, groups: state.groups }, null, 2));
+}
+
+function validateSeed(list) {
+  const ids = new Set();
+  for (const shop of list) {
+    if (ids.has(shop.id)) throw new Error(`Trùng id quán: ${shop.id}`);
+    ids.add(shop.id);
+    if (!Number.isInteger(shop.avgPrice) || shop.avgPrice <= 0) {
+      throw new Error(`Giá quán không hợp lệ: ${shop.id}`);
+    }
+    if (!/^https:\/\/.+/i.test(shop.image)) throw new Error(`Ảnh quán không hợp lệ: ${shop.id}`);
+    if (!Array.isArray(shop.menu) || shop.menu.length === 0) throw new Error(`Thiếu thực đơn: ${shop.id}`);
+    for (const item of shop.menu) {
+      if (!Number.isInteger(item.price) || item.price <= 0) throw new Error(`Giá món không hợp lệ: ${shop.id}/${item.id}`);
+      if (!/^https:\/\/.+/i.test(item.image)) throw new Error(`Ảnh món không hợp lệ: ${shop.id}/${item.id}`);
+    }
+    for (const review of shop.reviews) {
+      if (!review.createdAt || Number.isNaN(Date.parse(review.createdAt))) {
+        throw new Error(`Ngày đánh giá không hợp lệ: ${shop.id}`);
+      }
+    }
+  }
+}
+
+export function haversineMeters(a, b) {
+  const R = 6371000;
+  const p = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * p;
+  const dLng = (b.lng - a.lng) * p;
+  const s =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(a.lat * p) * Math.cos(b.lat * p) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(s));
+}
+
+export function walkMinutes(meters) {
+  return Math.max(3, Math.round(meters / WALK_METERS_PER_MINUTE));
+}
+
+/** Độ đông theo khung giờ trưa hoặc cập nhật realtime từ người dùng. */
+export function crowdAt(shop, when) {
+  const date = when instanceof Date ? when : new Date(when);
+  const latest = Array.isArray(shop.statusUpdates) ? shop.statusUpdates[0] : null;
+  if (latest && latest.createdAt) {
+    const ageMs = date.getTime() - Date.parse(latest.createdAt);
+    if (ageMs >= -60000 && ageMs <= 2 * 60 * 60 * 1000) {
+      return {
+        level: latest.crowdLevel,
+        waitMinutes: Number(latest.waitMinutes || 0),
+        reliable: true,
+        isLive: true,
+        updatedBy: latest.userName,
+        note: latest.note || "",
+        updatedAt: latest.createdAt
+      };
+    }
+  }
+  if (!shop.crowdSource) return null;
+  const hour = date.getHours() + date.getMinutes() / 60;
+  let level;
+  let waitMinutes;
+  if (hour >= 11.5 && hour < 13) {
+    level = "Đông";
+    waitMinutes = 8 + (shop.serviceMinutes % 5) + 6;
+  } else if (hour >= 13 && hour < 14) {
+    level = "Trung bình";
+    waitMinutes = 6 + (shop.serviceMinutes % 3);
+  } else if (hour >= 11 && hour < 11.5) {
+    level = "Ít";
+    waitMinutes = 4;
+  } else {
+    level = "Ít";
+    waitMinutes = 3;
+  }
+  return {
+    level,
+    waitMinutes,
+    reliable: true,
+    updatedAt: date.toISOString()
+  };
+}
+
+function ratingOf(shop) {
+  if (!shop.reviews.length) return 0;
+  const sum = shop.reviews.reduce((acc, review) => acc + review.stars, 0);
+  return Math.round((sum / shop.reviews.length) * 10) / 10;
+}
+
+function speedHygiene(shop) {
+  if (!shop.reviews.length) return { speed: null, hygiene: null };
+  const speed = shop.reviews.reduce((acc, review) => acc + review.speed, 0) / shop.reviews.length;
+  const hygiene = shop.reviews.reduce((acc, review) => acc + review.hygiene, 0) / shop.reviews.length;
+  return {
+    speed: Math.round(speed * 10) / 10,
+    hygiene: Math.round(hygiene * 10) / 10
+  };
+}
+
+export function safeWindow(nextClassAt, now = new Date()) {
+  const target = new Date(nextClassAt);
+  if (Number.isNaN(target.getTime())) {
+    const error = new Error("Giờ vào lớp không hợp lệ");
+    error.status = 400;
+    throw error;
+  }
+  const minutesUntilClass = Math.floor((target.getTime() - now.getTime()) / 60000);
+  const safeMinutes = Math.max(0, minutesUntilClass - BUFFER_MINUTES);
+  return {
+    now: now.toISOString(),
+    nextClassAt: target.toISOString(),
+    minutesUntilClass,
+    bufferMinutes: BUFFER_MINUTES,
+    safeMinutes,
+    returnBy: target.toISOString()
+  };
+}
+
+function scoreOf({ walk, wait, shop, maxPrice }) {
+  const proximity = 1 - Math.min(walk, 30) / 30;
+  const speed = 1 - Math.min(shop.serviceMinutes + wait, 40) / 40;
+  const budget = shop.avgPrice <= maxPrice ? 1 - shop.avgPrice / Math.max(maxPrice, 1) : 0;
+  const rating = ratingOf(shop) / 5;
+  return Math.round((0.35 * proximity + 0.25 * speed + 0.2 * budget + 0.2 * rating) * 1000) / 1000;
+}
+
+export function buildRestaurantView(shop, building, windowInfo, filters, when) {
+  const meters = Math.round(haversineMeters(building, shop));
+  const walk = walkMinutes(meters);
+  const crowd = crowdAt(shop, when);
+  const wait = crowd ? crowd.waitMinutes : 8;
+  const totalMinutes = walk + wait + shop.eatMinutes + walk;
+  const fitsTime = windowInfo.safeMinutes > 0 && totalMinutes <= windowInfo.safeMinutes && totalMinutes <= filters.maxTotalMinutes;
+  const margin = windowInfo.safeMinutes - totalMinutes;
+  const back = new Date(new Date(windowInfo.now).getTime() + totalMinutes * 60000);
+  const aspects = speedHygiene(shop);
+  return {
+    id: shop.id,
+    name: shop.name,
+    category: shop.category,
+    address: shop.address,
+    lat: shop.lat,
+    lng: shop.lng,
+    image: shop.image,
+    avgPrice: shop.avgPrice,
+    rating: ratingOf(shop),
+    reviewCount: shop.reviews.length,
+    speed: aspects.speed,
+    hygiene: aspects.hygiene,
+    distanceMeters: meters,
+    walkMinutes: walk,
+    eatMinutes: shop.eatMinutes,
+    serviceMinutes: shop.serviceMinutes,
+    waitMinutes: crowd ? crowd.waitMinutes : null,
+    waitEstimateMinutes: wait,
+    totalMinutes,
+    fits: fitsTime,
+    safety: fitsTime ? (margin >= 12 ? "safe" : "tight") : "late",
+    backBy: back.toISOString(),
+    crowd,
+    statusUpdates: (shop.statusUpdates || []).slice(0, 5),
+    score: 0,
+    best: false,
+    mapsUrl: `https://www.google.com/maps/dir/?api=1&origin=${building.lat},${building.lng}&destination=${shop.lat},${shop.lng}`
+  };
+}
+
+export function queryRestaurants(state, params, now = new Date()) {
+  const building = BUILDINGS.find((item) => item.id === params.building) || BUILDINGS[0];
+  const windowInfo = safeWindow(params.nextClassAt, now);
+  const filters = {
+    maxDistanceM: numberOr(params.maxDistanceM, 2000),
+    maxPrice: numberOr(params.maxPrice, 120000),
+    minRating: numberOr(params.minRating, 0),
+    maxTotalMinutes: numberOr(params.maxTotalMinutes, 180)
+  };
+  const when = params.at ? new Date(params.at) : now;
+  let excludedByTime = 0;
+  let excludedByFilter = 0;
+  const views = [];
+  for (const shop of state.restaurants) {
+    const view = buildRestaurantView(shop, building, windowInfo, filters, when);
+    view.score = scoreOf({ walk: view.walkMinutes, wait: view.waitEstimateMinutes, shop, maxPrice: filters.maxPrice });
+    const distanceOk = view.distanceMeters <= filters.maxDistanceM;
+    const priceOk = view.avgPrice <= filters.maxPrice;
+    const ratingOk = view.rating >= filters.minRating;
+    if (!distanceOk || !priceOk || !ratingOk) {
+      excludedByFilter += 1;
+      continue;
+    }
+    if (!view.fits) {
+      excludedByTime += 1;
+      continue;
+    }
+    views.push(view);
+  }
+  const ranked = [...views].sort((a, b) => b.score - a.score || a.walkMinutes - b.walkMinutes);
+  ranked.slice(0, 3).forEach((view) => {
+    view.best = true;
+  });
+  const sort = params.sort || "score";
+  views.sort((a, b) => compareSort(a, b, sort));
+  return {
+    building,
+    safe: { ...windowInfo, building },
+    filters,
+    excludedByTime,
+    excludedByFilter,
+    restaurants: views
+  };
+}
+
+function compareSort(a, b, sort) {
+  if (sort === "distance") return a.distanceMeters - b.distanceMeters || b.score - a.score;
+  if (sort === "price") return a.avgPrice - b.avgPrice || b.score - a.score;
+  if (sort === "rating") return b.rating - a.rating || b.score - a.score;
+  return b.score - a.score || a.walkMinutes - b.walkMinutes;
+}
+
+function numberOr(value, fallback) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+export function publicShop(shop, building, windowInfo, when) {
+  const filters = { maxDistanceM: 99999, maxPrice: 99999999, minRating: 0, maxTotalMinutes: 9999 };
+  const view = buildRestaurantView(shop, building, windowInfo, filters, when);
+  view.score = scoreOf({
+    walk: view.walkMinutes,
+    wait: view.waitEstimateMinutes,
+    shop,
+    maxPrice: Math.max(shop.avgPrice, 1)
+  });
+  const reviews = [...shop.reviews].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  return { ...view, menu: shop.menu, reviews };
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => {
+      if (!chunks.length) return resolve({});
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      } catch (error) {
+        reject(Object.assign(new Error("JSON không hợp lệ"), { status: 400 }));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function send(res, status, body) {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": Buffer.byteLength(payload),
+    "Cache-Control": "no-store"
+  });
+  res.end(payload);
+}
+
+function notFound(res) {
+  send(res, 404, { error: "Không tìm thấy" });
+}
+
+function idOf(prefix) {
+  return `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function tallyVotes(group, restaurantSource, building) {
+  const counts = new Map();
+  for (const vote of group.votes) {
+    for (const restaurantId of vote.restaurantIds) {
+      counts.set(restaurantId, (counts.get(restaurantId) || 0) + 1);
+    }
+  }
+  const rows = [...counts.entries()].map(([restaurantId, votes]) => {
+    const shop = restaurantSource.find((item) => item.id === restaurantId);
+    const distanceMeters = shop ? Math.round(haversineMeters(building, shop)) : 99999;
+    const walk = shop ? walkMinutes(distanceMeters) : 999;
+    return {
+      restaurantId,
+      name: shop?.name || restaurantId,
+      votes,
+      walkMinutes: walk,
+      serviceMinutes: shop?.serviceMinutes ?? 999
+    };
+  });
+  rows.sort((a, b) => b.votes - a.votes || a.walkMinutes - b.walkMinutes || a.serviceMinutes - b.serviceMinutes);
+  return rows;
+}
+
+export function pickWinner(group, restaurantSource, building) {
+  const rows = tallyVotes(group, restaurantSource, building);
+  return rows[0] || null;
+}
+
+function groupPayload(state, group) {
+  const building = BUILDINGS.find((item) => item.id === group.buildingId) || BUILDINGS[0];
+  const tally = tallyVotes(group, state.restaurants, building);
+  const winner = group.winnerId
+    ? state.restaurants.find((item) => item.id === group.winnerId) || null
+    : null;
+  return {
+    code: group.code,
+    name: group.name,
+    lunchStart: group.lunchStart,
+    lunchEnd: group.lunchEnd,
+    buildingId: group.buildingId,
+    hostId: group.hostId,
+    status: group.status,
+    members: group.members,
+    votes: group.votes,
+    tally,
+    winner: winner
+      ? {
+          id: winner.id,
+          name: winner.name,
+          address: winner.address,
+          mapsUrl: `https://www.google.com/maps/dir/?api=1&origin=${building.lat},${building.lng}&destination=${winner.lat},${winner.lng}`
+        }
+      : null
+  };
+}
+
+const streams = new Map();
+
+function publish(code, payload) {
+  const set = streams.get(code);
+  if (!set) return;
+  const chunk = `event: group\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const res of set) res.write(chunk);
+}
+
+function serveStatic(req, res, url) {
+  const requested = url.pathname === "/" ? "/index.html" : url.pathname;
+  const filePath = path.normalize(path.join(PUBLIC_DIR, requested));
+  if (!filePath.startsWith(PUBLIC_DIR)) {
+    res.writeHead(403);
+    res.end();
+    return;
+  }
+  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    const index = path.join(PUBLIC_DIR, "index.html");
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    fs.createReadStream(index).pipe(res);
+    return;
+  }
+  const types = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8" };
+  res.writeHead(200, { "Content-Type": types[path.extname(filePath)] || "application/octet-stream" });
+  fs.createReadStream(filePath).pipe(res);
+}
+
+export function createRequestHandler(state = loadStore(), options = {}) {
+  const storePath = options.persist === false ? null : STORE_PATH;
+  const persistence = options.persistence || null;
+  validateSeed(state.restaurants);
+  if (!Array.isArray(state.users)) state.users = [];
+  if (!Array.isArray(state.sessions)) state.sessions = [];
+  if (!Array.isArray(state.resetTokens)) state.resetTokens = [];
+  const enforceAuth = Boolean(options.enforceAuth);
+  const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+
+  function buildSessionCookie(req, token, maxAgeSeconds) {
+    const isHttps = req.headers["x-forwarded-proto"] === "https" || Boolean(process.env.VERCEL);
+    return `hust_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${isHttps ? "; Secure" : ""}`;
+  }
+
+  function hashPassword(password, salt) {
+    return crypto.scryptSync(password, salt, 64).toString("hex");
+  }
+
+  function verifyPassword(password, salt, expectedHash) {
+    const actual = Buffer.from(hashPassword(password, salt), "hex");
+    const expected = Buffer.from(expectedHash, "hex");
+    return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+  }
+
+  function getAuthToken(req) {
+    const auth = req.headers.authorization || "";
+    if (auth.startsWith("Bearer ")) return auth.slice(7).trim();
+    const cookie = req.headers.cookie || "";
+    const match = cookie.match(/(?:^|;\s*)hust_session=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : null;
+  }
+
+  async function getCurrentUser(req) {
+    const token = getAuthToken(req);
+    if (!token) return { user: null, expired: false };
+    let session = null;
+    if (persistence?.findSession) {
+      try { session = await persistence.findSession(token); } catch { session = null; }
+    }
+    if (!session) session = state.sessions.find((s) => s.token === token) || null;
+    if (!session) return { user: null, expired: false };
+    const expiresAt = session.expires_at || session.expiresAt;
+    if (expiresAt && Date.parse(expiresAt) < Date.now()) {
+      state.sessions = state.sessions.filter((s) => s.token !== token);
+      if (persistence?.deleteSession) {
+        try { await persistence.deleteSession(token); } catch {}
+      }
+      return { user: null, expired: true };
+    }
+    const userId = session.user_id || session.userId;
+    let user = null;
+    if (persistence?.findUserById) {
+      try { user = await persistence.findUserById(userId); } catch { user = null; }
+    }
+    if (!user) user = state.users.find((u) => u.id === userId) || null;
+    if (!user || user.is_active === false) return { user: null, expired: false };
+    return {
+      user: {
+        id: user.id,
+        username: user.username,
+        displayName: user.display_name || user.displayName,
+        avatarColor: user.avatar_color || user.avatarColor || "#059669"
+      },
+      expired: false
+    };
+  }
+
+  function sendWithCookie(res, status, data, cookieValue) {
+    const headers = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" };
+    if (cookieValue !== undefined) headers["Set-Cookie"] = cookieValue;
+    res.writeHead(status, headers);
+    res.end(JSON.stringify(data));
+  }
+
+  async function saveReview(restaurantId, review) {
+    if (persistence) return persistence.saveReview(restaurantId, review);
+    persist(state, storePath);
+  }
+  async function saveGroup(group) {
+    if (persistence) return persistence.saveGroup(group);
+    persist(state, storePath);
+  }
+  async function findGroup(code) {
+    if (persistence?.loadGroup) {
+      const fresh = await persistence.loadGroup(code);
+      if (fresh) {
+        const idx = state.groups.findIndex((g) => g.code === code);
+        if (idx >= 0) state.groups[idx] = fresh;
+        else state.groups.push(fresh);
+        return fresh;
+      }
+    }
+    return state.groups.find((item) => item.code === code) || null;
+  }
+  return async (req, res) => {
+    const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+    try {
+      if (url.pathname === "/api/health") return send(res, 200, { ok: true });
+      if (url.pathname === "/api/auth/me" && req.method === "GET") {
+        const { user, expired } = await getCurrentUser(req);
+        if (expired) {
+          return sendWithCookie(res, 200, { user: null, expired: true }, buildSessionCookie(req, "", 0));
+        }
+        return send(res, 200, { user, expired: false });
+      }
+      if (url.pathname === "/api/auth/register" && req.method === "POST") {
+        const body = await readBody(req);
+        const email = String(body.email || "").trim().toLowerCase();
+        const username = String(body.username || "").trim().toLowerCase();
+        const password = String(body.password || "");
+        const displayName = String(body.displayName || username).trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return send(res, 400, { error: "Email không hợp lệ.", field: "email" });
+        }
+        if (!/^[a-z0-9_]{3,24}$/.test(username)) {
+          return send(res, 400, { error: "Tên đăng nhập 3–24 ký tự (chữ thường, số, _).", field: "username" });
+        }
+        if (password.length < 6) {
+          return send(res, 400, { error: "Mật khẩu tối thiểu 6 ký tự.", field: "password" });
+        }
+
+        let existingUser = state.users.find((u) => u.username === username);
+        if (!existingUser && persistence?.findUserByUsername) {
+          try { existingUser = await persistence.findUserByUsername(username); } catch { existingUser = null; }
+        }
+        if (existingUser) return send(res, 409, { error: "Tên đăng nhập đã tồn tại.", field: "username" });
+
+        let existingEmail = state.users.find((u) => u.email && u.email.toLowerCase() === email);
+        if (!existingEmail && persistence?.findUserByEmail) {
+          try { existingEmail = await persistence.findUserByEmail(email); } catch { existingEmail = null; }
+        }
+        if (existingEmail) return send(res, 409, { error: "Email đã được đăng ký.", field: "email" });
+
+        const colors = ["#059669", "#0f766e", "#1d4ed8", "#b45309", "#6d28d9"];
+        const salt = crypto.randomBytes(16).toString("hex");
+        const userRow = {
+          id: idOf("usr"),
+          email,
+          username,
+          display_name: displayName.slice(0, 40),
+          password_hash: hashPassword(password, salt),
+          salt,
+          avatar_color: colors[Math.floor(Math.random() * colors.length)],
+          email_verified: true,
+          is_active: true
+        };
+        state.users.push(userRow);
+        if (persistence?.createUser) {
+          try {
+            await persistence.createUser(userRow);
+          } catch (err) {
+            // Backward compatibility if migration_v3.sql hasn't been run yet
+            if (String(err.message).includes("email")) {
+              const { email: _e, email_verified: _ev, is_active: _ia, ...legacyRow } = userRow;
+              await persistence.createUser(legacyRow);
+            } else if (!String(err.message).includes("users")) {
+              throw err;
+            }
+          }
+        }
+        const token = crypto.randomBytes(32).toString("hex");
+        const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
+        state.sessions.push({ token, user_id: userRow.id, expires_at: expiresAt });
+        if (persistence?.createSession) {
+          try { await persistence.createSession({ token, user_id: userRow.id, expires_at: expiresAt }); } catch {}
+        }
+        const user = { id: userRow.id, username: userRow.username, displayName: userRow.display_name, avatarColor: userRow.avatar_color };
+        return sendWithCookie(res, 201, { user }, buildSessionCookie(req, token, SESSION_TTL_SECONDS));
+      }
+      if (url.pathname === "/api/auth/login" && req.method === "POST") {
+        const body = await readBody(req);
+        const rawUsername = String(body.username || "").trim();
+        if (rawUsername.includes("@") || !/^[a-z0-9_]{3,24}$/i.test(rawUsername)) {
+          return send(res, 400, { error: "Vui lòng nhập tên đăng nhập hợp lệ (không dùng email)." });
+        }
+        const username = rawUsername.toLowerCase();
+        const password = String(body.password || "");
+        let user = state.users.find((u) => u.username === username);
+        if (!user && persistence?.findUserByUsername) {
+          try { user = await persistence.findUserByUsername(username); } catch { user = null; }
+        }
+        if (user && user.is_active === false) {
+          return send(res, 403, { error: "Tài khoản đã bị vô hiệu hóa." });
+        }
+        if (!user || !verifyPassword(password, user.salt, user.password_hash)) {
+          return send(res, 401, { error: "Tên đăng nhập hoặc mật khẩu không đúng." });
+        }
+        const token = crypto.randomBytes(32).toString("hex");
+        const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
+        state.sessions.push({ token, user_id: user.id, expires_at: expiresAt });
+        if (persistence?.createSession) {
+          try { await persistence.createSession({ token, user_id: user.id, expires_at: expiresAt }); } catch {}
+        }
+        const publicUser = {
+          id: user.id,
+          username: user.username,
+          displayName: user.display_name || user.displayName,
+          avatarColor: user.avatar_color || user.avatarColor || "#059669"
+        };
+        return sendWithCookie(res, 200, { user: publicUser }, buildSessionCookie(req, token, SESSION_TTL_SECONDS));
+      }
+      if (url.pathname === "/api/auth/logout" && req.method === "POST") {
+        const token = getAuthToken(req);
+        if (token) {
+          state.sessions = state.sessions.filter((s) => s.token !== token);
+          if (persistence?.deleteSession) {
+            try { await persistence.deleteSession(token); } catch {}
+          }
+        }
+        return sendWithCookie(res, 200, { ok: true }, buildSessionCookie(req, "", 0));
+      }
+      if (url.pathname === "/api/auth/forgot-password" && req.method === "POST") {
+        const body = await readBody(req);
+        const email = String(body.email || "").trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return send(res, 400, { error: "Vui lòng nhập email hợp lệ." });
+        }
+        let user = state.users.find((u) => u.email && u.email.toLowerCase() === email);
+        if (!user && persistence?.findUserByEmail) {
+          try { user = await persistence.findUserByEmail(email); } catch { user = null; }
+        }
+        if (user) {
+          const resetToken = crypto.randomBytes(24).toString("hex");
+          const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+          state.resetTokens.push({ token: resetToken, user_id: user.id, expires_at: expiresAt, used_at: null });
+          if (persistence?.createPasswordResetToken) {
+            try { await persistence.createPasswordResetToken({ token: resetToken, user_id: user.id, expires_at: expiresAt }); } catch {}
+          }
+        }
+        return send(res, 200, {
+          ok: true,
+          message: "Nếu email tồn tại trong hệ thống, hướng dẫn khôi phục mật khẩu đã được gửi."
+        });
+      }
+      if (url.pathname === "/api/auth/reset-password" && req.method === "POST") {
+        const body = await readBody(req);
+        const token = String(body.token || "").trim();
+        const newPassword = String(body.newPassword || "");
+        if (!token || newPassword.length < 6) {
+          return send(res, 400, { error: "Token hoặc mật khẩu mới không hợp lệ (tối thiểu 6 ký tự)." });
+        }
+        let record = state.resetTokens.find((t) => t.token === token);
+        if (!record && persistence?.findPasswordResetToken) {
+          try { record = await persistence.findPasswordResetToken(token); } catch { record = null; }
+        }
+        if (!record || record.used_at || Date.parse(record.expires_at) < Date.now()) {
+          return send(res, 400, { error: "Liên kết khôi phục không hợp lệ hoặc đã hết hạn." });
+        }
+        const salt = crypto.randomBytes(16).toString("hex");
+        const passwordHash = hashPassword(newPassword, salt);
+        const localUser = state.users.find((u) => u.id === record.user_id);
+        if (localUser) {
+          localUser.salt = salt;
+          localUser.password_hash = passwordHash;
+        }
+        if (persistence?.updateUserPassword) {
+          try { await persistence.updateUserPassword(record.user_id, passwordHash, salt); } catch {}
+        }
+        record.used_at = new Date().toISOString();
+        if (persistence?.markResetTokenUsed) {
+          try { await persistence.markResetTokenUsed(token); } catch {}
+        }
+        state.sessions = state.sessions.filter((s) => s.user_id !== record.user_id);
+        if (persistence?.deleteUserSessions) {
+          try { await persistence.deleteUserSessions(record.user_id); } catch {}
+        }
+        return send(res, 200, { ok: true, message: "Đổi mật khẩu thành công. Vui lòng đăng nhập lại." });
+      }
+      const statusMatch = url.pathname.match(/^\/api\/restaurants\/([^/]+)\/status$/);
+      if (statusMatch && req.method === "POST") {
+        const { user } = await getCurrentUser(req);
+        if (!user) return send(res, 401, { error: "Vui lòng đăng nhập để cập nhật tình hình quán." });
+        const shop = state.restaurants.find((item) => item.id === statusMatch[1]);
+        if (!shop) return notFound(res);
+        const body = await readBody(req);
+        const crowdLevel = String(body.crowdLevel || "");
+        const waitMinutes = Number(body.waitMinutes);
+        const note = String(body.note || "").trim().slice(0, 140);
+        if (!["Vắng", "Vừa", "Đông", "Hết bàn"].includes(crowdLevel)) {
+          return send(res, 400, { error: "Mức độ đông không hợp lệ." });
+        }
+        if (!Number.isFinite(waitMinutes) || waitMinutes < 0 || waitMinutes > 120) {
+          return send(res, 400, { error: "Thời gian chờ từ 0 đến 120 phút." });
+        }
+        const update = {
+          id: idOf("st"),
+          userId: user.id,
+          userName: user.displayName,
+          crowdLevel,
+          waitMinutes: Math.round(waitMinutes),
+          note,
+          createdAt: new Date().toISOString()
+        };
+        if (!Array.isArray(shop.statusUpdates)) shop.statusUpdates = [];
+        shop.statusUpdates.unshift(update);
+        if (persistence?.saveStatusUpdate) {
+          try { await persistence.saveStatusUpdate(shop.id, update); } catch {}
+        }
+        return send(res, 201, { update });
+      }
+      if (url.pathname === "/api/buildings" && req.method === "GET") return send(res, 200, { buildings: BUILDINGS });
+      if (url.pathname === "/api/safe-window" && req.method === "GET") {
+        const building = BUILDINGS.find((item) => item.id === url.searchParams.get("building")) || BUILDINGS[0];
+        const now = url.searchParams.get("now") ? new Date(url.searchParams.get("now")) : new Date();
+        const windowInfo = safeWindow(url.searchParams.get("nextClassAt"), now);
+        return send(res, 200, { ...windowInfo, building });
+      }
+      if (url.pathname === "/api/restaurants" && req.method === "GET") {
+        const now = url.searchParams.get("now") ? new Date(url.searchParams.get("now")) : new Date();
+        return send(res, 200, queryRestaurants(state, Object.fromEntries(url.searchParams), now));
+      }
+      const detailMatch = url.pathname.match(/^\/api\/restaurants\/([^/]+)$/);
+      if (detailMatch && req.method === "GET") {
+        const shop = state.restaurants.find((item) => item.id === detailMatch[1]);
+        if (!shop) return notFound(res);
+        const building = BUILDINGS.find((item) => item.id === url.searchParams.get("building")) || BUILDINGS[0];
+        const now = url.searchParams.get("now") ? new Date(url.searchParams.get("now")) : new Date();
+        const windowInfo = safeWindow(url.searchParams.get("nextClassAt"), now);
+        const when = url.searchParams.get("at") ? new Date(url.searchParams.get("at")) : now;
+        return send(res, 200, { building, safe: windowInfo, restaurant: publicShop(shop, building, windowInfo, when) });
+      }
+      const reviewMatch = url.pathname.match(/^\/api\/restaurants\/([^/]+)\/reviews$/);
+      if (reviewMatch && req.method === "POST") {
+        const { user } = await getCurrentUser(req);
+        if (enforceAuth && !user) return send(res, 401, { error: "Vui lòng đăng nhập để gửi đánh giá." });
+        const shop = state.restaurants.find((item) => item.id === reviewMatch[1]);
+        if (!shop) return notFound(res);
+        const body = await readBody(req);
+        const author = user ? user.displayName : String(body.author || "").trim();
+        const text = String(body.text || "").trim();
+        const stars = Number(body.stars);
+        const speed = Number(body.speed);
+        const hygiene = Number(body.hygiene);
+        if (author.length < 2 || text.length < 5) return send(res, 400, { error: "Cần tên và nhận xét ngắn." });
+        for (const value of [stars, speed, hygiene]) {
+          if (!Number.isInteger(value) || value < 1 || value > 5) return send(res, 400, { error: "Điểm phải từ 1 đến 5." });
+        }
+        const review = {
+          id: idOf("rv"),
+          userId: user?.id || null,
+          author,
+          stars,
+          speed,
+          hygiene,
+          text,
+          createdAt: new Date().toISOString()
+        };
+        shop.reviews.push(review);
+        await saveReview(shop.id, review);
+        return send(res, 201, { review });
+      }
+      if (url.pathname === "/api/groups" && req.method === "POST") {
+        const { user } = await getCurrentUser(req);
+        if (enforceAuth && !user) return send(res, 401, { error: "Vui lòng đăng nhập để tạo nhóm ăn." });
+        const body = await readBody(req);
+        const name = String(body.name || "").trim();
+        const hostName = user ? user.displayName : String(body.hostName || "").trim();
+        if (name.length < 2 || hostName.length < 2) return send(res, 400, { error: "Cần tên nhóm và tên hiển thị." });
+        const host = { id: idOf("mb"), name: hostName, userId: user?.id || null };
+        const group = {
+          code: idOf("nhom").slice(-6),
+          name,
+          lunchStart: String(body.lunchStart || "11:30"),
+          lunchEnd: String(body.lunchEnd || "13:00"),
+          buildingId: BUILDINGS.some((item) => item.id === body.buildingId) ? body.buildingId : "D9",
+          hostId: host.id,
+          status: "open",
+          members: [host],
+          votes: [],
+          winnerId: null
+        };
+        state.groups.push(group);
+        await saveGroup(group);
+        const payload = groupPayload(state, group);
+        return send(res, 201, { ...payload, member: host });
+      }
+      if (url.pathname === "/api/groups/demo" && req.method === "GET") {
+        const groups = state.groups
+          .filter((group) => group.isDemo)
+          .map((group) => groupPayload(state, group));
+        return send(res, 200, { groups });
+      }
+      const groupMatch = url.pathname.match(/^\/api\/groups\/([^/]+)$/);
+      if (groupMatch && req.method === "GET") {
+        const group = await findGroup(groupMatch[1]);
+        if (!group) return notFound(res);
+        return send(res, 200, groupPayload(state, group));
+      }
+      const joinMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/join$/);
+      if (joinMatch && req.method === "POST") {
+        const { user: currentUser } = await getCurrentUser(req);
+        if (enforceAuth && !currentUser) return send(res, 401, { error: "Vui lòng đăng nhập để tham gia nhóm." });
+        const group = await findGroup(joinMatch[1]);
+        if (!group) return notFound(res);
+        const body = await readBody(req);
+        const displayName = currentUser ? currentUser.displayName : String(body.displayName || "").trim();
+        if (displayName.length < 2) return send(res, 400, { error: "Nhập tên hiển thị để vào phòng." });
+        let member = currentUser ? group.members.find((m) => m.userId === currentUser.id) : null;
+        if (!member) {
+          member = { id: idOf("mb"), name: displayName, userId: currentUser?.id || null };
+          group.members.push(member);
+          await saveGroup(group);
+        }
+        const payload = groupPayload(state, group);
+        publish(group.code, payload);
+        return send(res, 201, { ...payload, member });
+      }
+      const voteMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/votes$/);
+      if (voteMatch && req.method === "POST") {
+        const { user: currentUser } = await getCurrentUser(req);
+        if (enforceAuth && !currentUser) return send(res, 401, { error: "Vui lòng đăng nhập để bình chọn." });
+        const group = await findGroup(voteMatch[1]);
+        if (!group) return notFound(res);
+        if (group.status === "confirmed") return send(res, 409, { error: "Nhóm đã chốt quán." });
+        const body = await readBody(req);
+        const member = currentUser
+          ? group.members.find((m) => m.userId === currentUser.id)
+          : group.members.find((m) => m.id === String(body.memberId || ""));
+        if (!member) return send(res, 403, { error: "Bạn chưa ở trong phòng." });
+        const memberId = member.id;
+        const restaurantIds = [...new Set((body.restaurantIds || []).map(String))].filter((id) =>
+          state.restaurants.some((shop) => shop.id === id)
+        );
+        group.votes = group.votes.filter((vote) => vote.memberId !== memberId);
+        if (restaurantIds.length > 0) {
+          group.votes.push({ memberId, restaurantIds: [restaurantIds[0]], at: new Date().toISOString() });
+        }
+        await saveGroup(group);
+        const payload = groupPayload(state, group);
+        publish(group.code, payload);
+        return send(res, 200, payload);
+      }
+      const confirmMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/confirm$/);
+      if (confirmMatch && req.method === "POST") {
+        const group = await findGroup(confirmMatch[1]);
+        if (!group) return notFound(res);
+        const body = await readBody(req);
+        if (body.memberId !== group.hostId) return send(res, 403, { error: "Chỉ trưởng nhóm được chốt quán." });
+        const building = BUILDINGS.find((item) => item.id === group.buildingId) || BUILDINGS[0];
+        const winner = pickWinner(group, state.restaurants, building);
+        if (!winner) return send(res, 400, { error: "Chưa có phiếu để chốt." });
+        group.status = "confirmed";
+        group.winnerId = winner.restaurantId;
+        await saveGroup(group);
+        const payload = groupPayload(state, group);
+        publish(group.code, payload);
+        return send(res, 200, payload);
+      }
+      const streamMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/stream$/);
+      if (streamMatch && req.method === "GET") {
+        const group = state.groups.find((item) => item.code === streamMatch[1]);
+        if (!group) return notFound(res);
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive"
+        });
+        if (!streams.has(group.code)) streams.set(group.code, new Set());
+        streams.get(group.code).add(res);
+        res.write(`event: group\ndata: ${JSON.stringify(groupPayload(state, group))}\n\n`);
+        req.on("close", () => streams.get(group.code)?.delete(res));
+        return;
+      }
+      if (url.pathname.startsWith("/api/")) return notFound(res);
+      return serveStatic(req, res, url);
+    } catch (error) {
+      send(res, error.status || 500, { error: error.message || "Lỗi máy chủ" });
+    }
+  };
+}
+
+export function createServer(state = loadStore(), options = {}) {
+  return http.createServer(createRequestHandler(state, options));
+}
+
+let vercelHandlerPromise = null;
+
+async function getVercelHandler() {
+  if (hasSupabaseConfig()) {
+    const connected = await connectSupabase(seedRestaurants, demoGroups);
+    return createRequestHandler(connected.state, { persistence: connected, enforceAuth: true });
+  }
+  return createRequestHandler(loadStore(), { persist: false, enforceAuth: true });
+}
+
+export default async function handler(req, res) {
+  if (!vercelHandlerPromise) {
+    vercelHandlerPromise = getVercelHandler().catch((err) => {
+      vercelHandlerPromise = null;
+      throw err;
+    });
+  }
+  const handle = await vercelHandlerPromise;
+  return handle(req, res);
+}
+
+const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isDirectRun) {
+  (async () => {
+    let state;
+    let persistence = null;
+    if (hasSupabaseConfig()) {
+      const connected = await connectSupabase(seedRestaurants, demoGroups);
+      state = connected.state;
+      persistence = connected;
+      console.log(`Supabase connected: ${state.restaurants.length} quán, ${state.groups.length} nhóm.`);
+    } else {
+      state = loadStore();
+      console.warn("Chưa cấu hình Supabase; đang chạy bằng dữ liệu local. Xem .env.example để kết nối project.");
+    }
+    const server = createServer(state, { persistence, enforceAuth: hasSupabaseConfig() });
+    server.listen(PORT, () => console.log(`HUST lunch Team B: http://localhost:${PORT}`));
+  })().catch((error) => {
+    console.error(`Không khởi động được Supabase: ${error.message}`);
+    process.exitCode = 1;
+  });
+}
