@@ -109,6 +109,12 @@ async function init() {
     state.user = meData.user || null;
     renderAuthUI();
     renderIcons();
+    if ($("#hide-group-guide")) {
+      $("#hide-group-guide").onclick = () => {
+        localStorage.setItem("team-b-group-guide-hidden", "1");
+        renderGroupPanel();
+      };
+    }
 
     state.buildings = buildingData.buildings || [];
     els.building.innerHTML = state.buildings.map((b) => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join("");
@@ -150,8 +156,14 @@ async function init() {
     els.appMain.hidden = false;
     els.bottomNav.hidden = false;
     renderIcons();
+    if ($("#hide-group-guide")) {
+      $("#hide-group-guide").onclick = () => {
+        localStorage.setItem("team-b-group-guide-hidden", "1");
+        renderGroupPanel();
+      };
+    }
   }
-  if (!localStorage.getItem(GUIDE_KEY)) {
+  if (state.user && !localStorage.getItem(GUIDE_KEY)) {
     openGuideModal();
     localStorage.setItem(GUIDE_KEY, "1");
   }
@@ -216,6 +228,12 @@ function bind() {
     input.type = isHidden ? "text" : "password";
     $("#toggle-password").innerHTML = `<i data-lucide="${isHidden ? "eye-off" : "eye"}" class="icon-sm"></i>`;
     renderIcons();
+    if ($("#hide-group-guide")) {
+      $("#hide-group-guide").onclick = () => {
+        localStorage.setItem("team-b-group-guide-hidden", "1");
+        renderGroupPanel();
+      };
+    }
   };
 
   $("#forgot-password-btn").onclick = () => openForgotPasswordModal();
@@ -260,6 +278,10 @@ function bind() {
         switchTab("explore");
       }
       showToast(`Xin chào ${state.user.displayName}!`);
+      if (!localStorage.getItem(GUIDE_KEY)) {
+        openGuideModal();
+        localStorage.setItem(GUIDE_KEY, "1");
+      }
     } catch (err) {
       if (err.field === "email") showFieldError("#err-email", err.message);
       else if (err.field === "username") showFieldError("#err-username", err.message);
@@ -376,6 +398,12 @@ function renderAuthUI() {
     els.userAvatar.style.background = "#64748b";
     els.userLabel.textContent = "Đăng nhập";
     renderIcons();
+    if ($("#hide-group-guide")) {
+      $("#hide-group-guide").onclick = () => {
+        localStorage.setItem("team-b-group-guide-hidden", "1");
+        renderGroupPanel();
+      };
+    }
   }
   if (state.tab === "account") renderAccountPanel();
 }
@@ -726,6 +754,12 @@ function openAuthModal(defaultTab = "login", onSuccess = null) {
       </div>
     `;
     renderIcons();
+    if ($("#hide-group-guide")) {
+      $("#hide-group-guide").onclick = () => {
+        localStorage.setItem("team-b-group-guide-hidden", "1");
+        renderGroupPanel();
+      };
+    }
     $("#close-auth").onclick = () => els.authModal.close();
     $("#tab-login").onclick = () => { mode = "login"; render(); };
     $("#tab-register").onclick = () => { mode = "register"; render(); };
@@ -735,6 +769,12 @@ function openAuthModal(defaultTab = "login", onSuccess = null) {
       inp.type = isHidden ? "text" : "password";
       $("#modal-toggle-pw").innerHTML = `<i data-lucide="${isHidden ? "eye-off" : "eye"}" class="icon-sm"></i>`;
       renderIcons();
+    if ($("#hide-group-guide")) {
+      $("#hide-group-guide").onclick = () => {
+        localStorage.setItem("team-b-group-guide-hidden", "1");
+        renderGroupPanel();
+      };
+    }
     };
     $("#auth-form").onsubmit = async (e) => {
       e.preventDefault();
@@ -754,6 +794,10 @@ function openAuthModal(defaultTab = "login", onSuccess = null) {
         showLanding(false);
         els.authModal.close();
         showToast(`Xin chào ${state.user.displayName}!`);
+        if (!localStorage.getItem(GUIDE_KEY)) {
+          openGuideModal();
+          localStorage.setItem(GUIDE_KEY, "1");
+        }
         if (onSuccess) onSuccess();
       } catch (err) {
         errEl.textContent = err.message;
@@ -982,6 +1026,47 @@ async function syncGroupRoom() {
   }
 }
 
+function renderGroupStepper(activeStep) {
+  if (localStorage.getItem("team-b-group-guide-hidden")) return "";
+  const isEn = state.lang === "en";
+  const steps = isEn
+    ? [
+        ["Create or join", "Enter a group name or paste an invite code."],
+        ["Invite friends", "Tap 'Copy invite link' and send it to your friends."],
+        ["Pick & Vote", "Scroll down and tap 'Vote' on the spot/dish you want."],
+        ["Confirm spot", "Watch live results and tap 'Confirm' when ready."]
+      ]
+    : [
+        ["Tạo hoặc vào phòng", "Nhập tên nhóm để tạo phòng hoặc nhập mã từ bạn bè."],
+        ["Mời bạn bè", "Bấm 'Sao chép link mời' và gửi qua Zalo/Messenger."],
+        ["Chọn quán & Món", "Kéo xuống danh sách quán và bấm 'Bình chọn' quán bạn thích."],
+        ["Chốt địa điểm", "Xem kết quả realtime và bấm 'Chốt địa điểm' để đi ăn."]
+      ];
+  return `
+    <div class="panel-card group-guide-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
+        <p class="eyebrow" style="margin:0"><i data-lucide="compass" class="icon-xs"></i> ${isEn ? "Step-by-step guide" : "Hướng dẫn thao tác nhóm ăn"}</p>
+        <button type="button" class="text-link" id="hide-group-guide">${isEn ? "Hide" : "Ẩn hướng dẫn"}</button>
+      </div>
+      <div class="group-stepper">
+        ${steps.map(([title, desc], i) => {
+          const num = i + 1;
+          const cls = num === activeStep ? "is-active" : num < activeStep ? "is-done" : "";
+          return `
+            <div class="stepper-item ${cls}">
+              <span class="guide-num">${num < activeStep ? "✓" : num}</span>
+              <div>
+                <strong style="font-size:13px;display:block">${title}</strong>
+                <span class="card-sub">${desc}</span>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    </div>
+  `;
+}
+
 async function renderGroupPanel() {
   if (state.session.group) {
     const g = state.session.group;
@@ -1004,8 +1089,10 @@ async function renderGroupPanel() {
     const isTie = leaders.length > 1 && topCount > 0;
     const votedMemberIds = new Set(g.votes.filter((v) => v.restaurantIds?.length).map((v) => v.memberId));
     const unvotedCount = Math.max(0, g.members.length - votedMemberIds.size);
+    const activeStep = g.status === "confirmed" ? 5 : myChoiceId ? 4 : g.members.length > 1 ? 3 : 2;
 
     els.groupPanel.innerHTML = `
+      ${renderGroupStepper(activeStep)}
       <div class="panel-card">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
           <div>
@@ -1132,6 +1219,12 @@ async function renderGroupPanel() {
     `;
 
     renderIcons();
+    if ($("#hide-group-guide")) {
+      $("#hide-group-guide").onclick = () => {
+        localStorage.setItem("team-b-group-guide-hidden", "1");
+        renderGroupPanel();
+      };
+    }
 
     $("#copy-invite").onclick = async () => {
       await navigator.clipboard.writeText(inviteUrl);
@@ -1187,6 +1280,7 @@ async function renderGroupPanel() {
   }
 
   els.groupPanel.innerHTML = `
+    ${renderGroupStepper(1)}
     <div class="panel-card">
       <h2>Rủ bạn bè đặt quán chung</h2>
       <p class="card-sub">Tạo phòng bình chọn hoặc nhập mã phòng để cùng bạn bè chốt quán ăn trưa nhanh chóng.</p>
@@ -1211,6 +1305,13 @@ async function renderGroupPanel() {
     </div>
   `;
 
+  renderIcons();
+  if ($("#hide-group-guide")) {
+    $("#hide-group-guide").onclick = () => {
+      localStorage.setItem("team-b-group-guide-hidden", "1");
+      renderGroupPanel();
+    };
+  }
   $("#create-group-form").onsubmit = async (e) => {
     e.preventDefault();
     try {

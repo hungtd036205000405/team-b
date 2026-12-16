@@ -1314,3 +1314,45 @@ dialog.sheet-modal::backdrop {
   place-items: center;
   flex-shrink: 0;
 }
+
+.group-stepper {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.stepper-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  opacity: 0.78;
+}
+
+.stepper-item.is-active {
+  opacity: 1;
+  border-color: var(--primary-border);
+  background: var(--primary-soft);
+}
+
+.stepper-item.is-done {
+  opacity: 0.9;
+}
+
+.stepper-item .guide-num {
+  background: var(--muted);
+}
+
+.stepper-item.is-active .guide-num,
+.stepper-item.is-done .guide-num {
+  background: var(--primary);
+}
+
+@media (min-width: 768px) {
+  .group-stepper {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
