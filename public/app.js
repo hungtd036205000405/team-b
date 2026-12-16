@@ -545,9 +545,12 @@ async function openDetail(id) {
       </div>
       <h4>Đánh giá gần đây (${shop.reviews.length})</h4>
       <div class="review-list">
-        ${shop.reviews.slice(0, 4).map((r) => `
-          <div class="review-item" style="flex-direction:column;align-items:flex-start">
-            <strong>${escapeHtml(r.author)} · <i data-lucide="star" class="icon-xs"></i> ${r.stars}</strong>
+        ${shop.reviews.slice(0, 6).map((r) => `
+          <div class="review-item" style="flex-direction:column;align-items:flex-start;gap:4px">
+            <div style="display:flex;justify-content:space-between;width:100%;align-items:center;gap:8px;flex-wrap:wrap">
+              <strong>${escapeHtml(r.author)}</strong>
+              <span class="card-sub"><i data-lucide="star" class="icon-xs"></i> ${r.stars} · Tốc độ ${r.speed}/5 · Vệ sinh ${r.hygiene}/5</span>
+            </div>
             <span class="card-sub">${escapeHtml(r.text)}</span>
           </div>
         `).join("")}

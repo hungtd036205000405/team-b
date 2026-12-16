@@ -1,7 +1,10 @@
 const reviewTexts = [
-  ["Hương", "Đồ ăn lên nhanh, giá vừa túi tiền sinh viên.", 5, 4, 4],
-  ["Minh", "Đi bộ từ trường khá tiện, giờ trưa nên đi sớm.", 4, 4, 4],
-  ["Trang", "Suất ăn đầy đặn, quán bình dân và dễ tìm.", 5, 3, 4]
+  ["Khánh Linh K67", "Đồ ăn lên nhanh, giá vừa túi tiền sinh viên Bách Khoa.", 5, 5, 4],
+  ["Đức Anh IT1", "Đi bộ từ D9 sang rất tiện, buổi trưa nên đi sớm một chút.", 4, 4, 4],
+  ["Thảo Vy", "Suất ăn đầy đặn, cô chủ thân thiện, bàn ghế sạch sẽ.", 5, 4, 5],
+  ["Hoàng Nam K66", "Vị ổn định, ra món khoảng 5-7 phút là có ăn ngay.", 4, 5, 4],
+  ["Phương Anh", "Quán quen của nhóm mình mỗi khi nghỉ giữa tiết.", 5, 4, 4],
+  ["Tuấn Minh", "Giá hợp lý so với khu vực Tạ Quang Bửu, khẩu phần no.", 4, 4, 4]
 ];
 
 const menuImages = [
@@ -48,14 +51,15 @@ export const demoRestaurants = definitions.map((row, index) => {
     image: `https://images.unsplash.com/${menuImages[(index + itemIndex) % menuImages.length]}?auto=format&fit=crop&w=800&q=80`,
     popular: itemIndex === 0
   }));
-  const reviews = reviewTexts.map(([author, text, stars, speed, hygiene], reviewIndex) => ({
-    id: `demo-${id}-${reviewIndex + 1}`,
+  const picked = [0, 1, 2, 3].map((offset) => reviewTexts[(index + offset) % reviewTexts.length]);
+  const reviews = picked.map(([author, text, stars, speed, hygiene], reviewIndex) => ({
+    id: `seed-${id}-${reviewIndex + 1}`,
     author,
     stars,
-    speed: Math.max(1, Math.min(5, speed + ((index + reviewIndex) % 3) - 1)),
+    speed: Math.max(1, Math.min(5, speed + ((index + reviewIndex) % 2) - 0)),
     hygiene,
     text,
-    createdAt: new Date(Date.UTC(2026, 11, 10 - reviewIndex, 5 + index % 5, 12 + index)).toISOString()
+    createdAt: new Date(Date.UTC(2026, 11, 15 - reviewIndex, 4 + (index % 5), 10 + index)).toISOString()
   }));
   return {
     id, name, category,
