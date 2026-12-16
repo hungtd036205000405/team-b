@@ -1050,10 +1050,12 @@ function renderGroupStepper(activeStep) {
     <div class="panel-card group-guide-card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;${collapsed ? "" : "margin-bottom:10px"}">
         <p class="eyebrow" style="margin:0"><i data-lucide="compass" class="icon-xs"></i> ${isEn ? "Step-by-step guide" : "Hướng dẫn thao tác nhóm ăn"}</p>
-        <button type="button" class="btn-secondary" id="toggle-group-guide" style="padding:4px 10px;font-size:12px" aria-expanded="${!collapsed}">
-          <i data-lucide="${collapsed ? "chevron-down" : "chevron-up"}" class="icon-xs"></i>
-          <span>${collapsed ? (isEn ? "Expand" : "Mở rộng") : (isEn ? "Collapse" : "Thu gọn")}</span>
-        </button>
+        <label class="guide-toggle-wrap">
+          <span>${collapsed ? (isEn ? "Show guide" : "Mở rộng") : (isEn ? "Collapse" : "Thu gọn")}</span>
+          <button type="button" role="switch" id="toggle-group-guide" class="toggle-switch ${collapsed ? "" : "is-on"}" aria-checked="${!collapsed}" aria-label="${isEn ? "Toggle guide" : "Bật tắt hướng dẫn"}">
+            <span class="toggle-thumb"></span>
+          </button>
+        </label>
       </div>
       ${collapsed ? "" : `
         <div class="group-stepper">
