@@ -182,6 +182,13 @@ export async function connectSupabase(seedRestaurants, seedGroups = [], env = pr
         body: JSON.stringify({ password_hash: passwordHash, salt })
       });
     },
+    async updateUserProfile(userId, fields) {
+      await request(`users?id=eq.${encodeURIComponent(userId)}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify(fields)
+      });
+    },
     async createSession(session) {
       await request("sessions", {
         method: "POST",

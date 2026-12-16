@@ -658,6 +658,30 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         }
         return sendWithCookie(res, 200, { ok: true }, buildSessionCookie(req, "", 0));
       }
+      if (url.pathname === "/api/auth/profile" && req.method === "PATCH") {
+        const { user } = await getCurrentUser(req);
+        if (!user) return send(res, 401, { error: "Vui lòng đăng nhập." });
+        const body = await readBody(req);
+        const displayName = String(body.displayName || "").trim();
+        const avatarColor = String(body.avatarColor || user.avatarColor || "#059669").trim();
+        if (displayName.length < 2 || displayName.length > 40) {
+          return send(res, 400, { error: "Tên hiển thị từ 2 đến 40 ký tự." });
+        }
+        if (!/^#[0-9a-fA-F]{6}$/.test(avatarColor)) {
+          return send(res, 400, { error: "Mã màu không hợp lệ." });
+        }
+        const localUser = state.users.find((u) => u.id === user.id);
+        if (localUser) {
+          localUser.display_name = displayName;
+          localUser.avatar_color = avatarColor;
+        }
+        if (persistence?.updateUserProfile) {
+          try { await persistence.updateUserProfile(user.id, { display_name: displayName, avatar_color: avatarColor }); } catch {}
+        }
+        return send(res, 200, {
+          user: { ...user, displayName, avatarColor }
+        });
+      }
       if (url.pathname === "/api/auth/forgot-password" && req.method === "POST") {
         const body = await readBody(req);
         const email = String(body.email || "").trim().toLowerCase();

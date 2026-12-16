@@ -39,15 +39,22 @@
         <nav class="desktop-nav" aria-label="Điều hướng chính">
           <button id="nav-explore-desktop" type="button" class="nav-pill active">
             <i data-lucide="store" class="icon-sm"></i>
-            <span>Tìm quán</span>
+            <span data-i18n="nav_explore">Tìm quán</span>
           </button>
           <button id="nav-group-desktop" type="button" class="nav-pill">
             <i data-lucide="users" class="icon-sm"></i>
-            <span>Nhóm ăn</span>
+            <span data-i18n="nav_group">Nhóm ăn</span>
+          </button>
+          <button id="nav-account-desktop" type="button" class="nav-pill">
+            <i data-lucide="settings" class="icon-sm"></i>
+            <span data-i18n="nav_account">Cá nhân</span>
           </button>
         </nav>
 
         <div class="topbar-actions">
+          <button id="help-btn" type="button" class="icon-btn" title="Hướng dẫn thao tác" aria-label="Hướng dẫn thao tác">
+            <i data-lucide="help-circle" class="icon-sm"></i>
+          </button>
           <div class="countdown-chip" title="Thời gian còn lại trước giờ học">
             <span class="live-dot"></span>
             <span id="countdown">--:--</span>
@@ -269,6 +276,7 @@
     <dialog id="status-modal" class="sheet-modal"></dialog>
     <dialog id="auth-modal" class="sheet-modal"></dialog>
     <dialog id="forgot-modal" class="sheet-modal"></dialog>
+    <dialog id="guide-modal" class="sheet-modal"></dialog>
     <dialog id="join" class="sheet-modal"></dialog>
     <dialog id="lightbox" class="lightbox">
       <button class="lightbox-close" type="button" aria-label="Đóng ảnh">

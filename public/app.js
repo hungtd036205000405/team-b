@@ -2,6 +2,30 @@ const PERIODS = ["06:45", "07:35", "08:30", "09:20", "10:15", "11:05", "12:30", 
 const FILTER_KEY = "team-b-filters";
 const CLASS_KEY = "team-b-class";
 const SESSION_KEY = "team-b-session";
+const THEME_KEY = "team-b-theme";
+const LANG_KEY = "team-b-lang";
+const GUIDE_KEY = "team-b-guide-seen";
+
+const I18N = {
+  vi: {
+    nav_explore: "Tìm quán",
+    nav_group: "Nhóm ăn",
+    nav_account: "Cá nhân",
+    list_title: "Quán gợi ý quanh bạn",
+    search_ph: "Tìm quán ăn, món ăn hoặc địa điểm...",
+    btn_filters: "Bộ lọc",
+    btn_suggest: "Gợi ý tiết"
+  },
+  en: {
+    nav_explore: "Explore",
+    nav_group: "Group Lunch",
+    nav_account: "Profile",
+    list_title: "Recommended spots nearby",
+    search_ph: "Search restaurants, dishes, or streets...",
+    btn_filters: "Filters",
+    btn_suggest: "Next gap"
+  }
+};
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -28,6 +52,7 @@ const els = {
   statusModal: $("#status-modal"),
   authModal: $("#auth-modal"),
   forgotModal: $("#forgot-modal"),
+  guideModal: $("#guide-modal"),
   join: $("#join"),
   lightbox: $("#lightbox"),
   lightboxImg: $("#lightbox-img"),
@@ -55,12 +80,16 @@ const state = {
   search: "",
   result: null,
   session: loadJson(SESSION_KEY, {}),
+  theme: localStorage.getItem(THEME_KEY) || "light",
+  lang: localStorage.getItem(LANG_KEY) || "vi",
   stream: null
 };
 
 init();
 
 async function init() {
+  applyTheme(state.theme);
+  applyLanguage(state.lang);
   const savedFilters = loadJson(FILTER_KEY, null);
   const savedClass = loadJson(CLASS_KEY, null);
   if (savedFilters) {
@@ -122,6 +151,10 @@ async function init() {
     els.bottomNav.hidden = false;
     renderIcons();
   }
+  if (!localStorage.getItem(GUIDE_KEY)) {
+    openGuideModal();
+    localStorage.setItem(GUIDE_KEY, "1");
+  }
 
   setInterval(updateCountdown, 1000);
   setInterval(() => {
@@ -136,9 +169,11 @@ async function init() {
 function bind() {
   $("#nav-explore-desktop").onclick = () => switchTab("explore");
   $("#nav-group-desktop").onclick = () => switchTab("group");
+  $("#nav-account-desktop").onclick = () => switchTab("account");
   $("#nav-explore-mobile").onclick = () => switchTab("explore");
   $("#nav-group-mobile").onclick = () => switchTab("group");
   $("#nav-account-mobile").onclick = () => switchTab("account");
+  $("#help-btn").onclick = () => openGuideModal();
 
   els.authBtn.onclick = () => {
     if (state.user) switchTab("account");
@@ -317,6 +352,7 @@ function switchTab(tab) {
 
   $("#nav-explore-desktop").classList.toggle("active", tab === "explore");
   $("#nav-group-desktop").classList.toggle("active", tab === "group");
+  $("#nav-account-desktop").classList.toggle("active", tab === "account");
   $("#nav-explore-mobile").classList.toggle("active", tab === "explore");
   $("#nav-group-mobile").classList.toggle("active", tab === "group");
   $("#nav-account-mobile").classList.toggle("active", tab === "account");
@@ -747,18 +783,115 @@ function renderAccountPanel() {
     $("#acc-register").onclick = () => openAuthModal("register");
     return;
   }
+  const colors = ["#059669", "#0f766e", "#1d4ed8", "#b45309", "#6d28d9", "#be123c"];
+  let selectedColor = state.user.avatarColor || "#059669";
+  const isEn = state.lang === "en";
+
   els.accountPanel.innerHTML = `
     <div class="panel-card">
-      <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
-        <div class="user-avatar" style="width:48px;height:48px;font-size:20px;background:${state.user.avatarColor}">${state.user.displayName.slice(0, 1).toUpperCase()}</div>
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px">
+        <div class="user-avatar" id="profile-avatar-preview" style="width:52px;height:52px;font-size:20px;background:${selectedColor}">${state.user.displayName.slice(0, 1).toUpperCase()}</div>
         <div>
           <h2 style="margin:0">${escapeHtml(state.user.displayName)}</h2>
           <p class="card-sub">@${escapeHtml(state.user.username)}</p>
         </div>
       </div>
-      <button type="button" class="btn-secondary" id="acc-logout" style="width:100%">Đăng xuất</button>
+      <form id="profile-form" class="form-stack">
+        <div class="input-field">
+          <label for="profile-display">${isEn ? "Display name" : "Tên hiển thị"}</label>
+          <input type="text" id="profile-display" value="${escapeHtml(state.user.displayName)}" minlength="2" maxlength="40" required />
+        </div>
+        <div class="input-field">
+          <span>${isEn ? "Avatar color" : "Màu đại diện"}</span>
+          <div class="color-swatches">
+            ${colors.map((c) => `<button type="button" class="color-swatch ${c === selectedColor ? "selected" : ""}" data-color="${c}" style="background:${c}" aria-label="${c}"></button>`).join("")}
+          </div>
+        </div>
+        <button type="submit" class="btn-primary">${isEn ? "Save profile" : "Lưu hồ sơ"}</button>
+      </form>
+    </div>
+
+    <div class="panel-card">
+      <h3 style="margin-bottom:4px">${isEn ? "Settings" : "Cài đặt hệ thống"}</h3>
+      <div class="settings-row">
+        <div>
+          <strong>${isEn ? "Language" : "Ngôn ngữ"}</strong>
+          <div class="card-sub">${isEn ? "Choose interface language" : "Chọn ngôn ngữ hiển thị"}</div>
+        </div>
+        <select id="setting-lang" style="padding:8px 12px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--surface-2)">
+          <option value="vi" ${state.lang === "vi" ? "selected" : ""}>Tiếng Việt</option>
+          <option value="en" ${state.lang === "en" ? "selected" : ""}>English</option>
+        </select>
+      </div>
+      <div class="settings-row">
+        <div>
+          <strong>${isEn ? "Appearance" : "Giao diện"}</strong>
+          <div class="card-sub">${isEn ? "Light or Dark mode" : "Chế độ Sáng hoặc Tối"}</div>
+        </div>
+        <select id="setting-theme" style="padding:8px 12px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--surface-2)">
+          <option value="light" ${state.theme === "light" ? "selected" : ""}>${isEn ? "Light" : "Sáng"}</option>
+          <option value="dark" ${state.theme === "dark" ? "selected" : ""}>${isEn ? "Dark" : "Tối"}</option>
+        </select>
+      </div>
+      <div class="settings-row">
+        <div>
+          <strong>${isEn ? "Quick Guide" : "Hướng dẫn thao tác"}</strong>
+          <div class="card-sub">${isEn ? "How to find spots & create group lunch" : "Cách tìm quán, tạo nhóm & chia sẻ link mời"}</div>
+        </div>
+        <button type="button" class="btn-secondary" id="acc-guide-btn">
+          <i data-lucide="help-circle" class="icon-sm"></i>
+          <span>${isEn ? "Open" : "Xem"}</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="panel-card">
+      <button type="button" class="btn-secondary" id="acc-logout" style="width:100%;color:var(--danger);border-color:var(--danger-soft)">
+        <i data-lucide="log-out" class="icon-sm"></i>
+        <span>${isEn ? "Sign out" : "Đăng xuất"}</span>
+      </button>
     </div>
   `;
+  renderIcons();
+
+  els.accountPanel.querySelectorAll(".color-swatch").forEach((btn) => {
+    btn.onclick = () => {
+      selectedColor = btn.dataset.color;
+      $("#profile-avatar-preview").style.background = selectedColor;
+      els.accountPanel.querySelectorAll(".color-swatch").forEach((b) => b.classList.toggle("selected", b === btn));
+    };
+  });
+
+  $("#profile-form").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api("/api/auth/profile", {
+        method: "PATCH",
+        body: JSON.stringify({
+          displayName: $("#profile-display").value.trim(),
+          avatarColor: selectedColor
+        })
+      });
+      state.user = res.user;
+      renderAuthUI();
+      showToast(isEn ? "Profile updated!" : "Đã cập nhật hồ sơ!");
+    } catch (err) {
+      showToast(err.message);
+    }
+  };
+
+  $("#setting-lang").onchange = (e) => {
+    applyLanguage(e.target.value);
+    renderAccountPanel();
+    showToast(e.target.value === "en" ? "Language: English" : "Ngôn ngữ: Tiếng Việt");
+  };
+
+  $("#setting-theme").onchange = (e) => {
+    applyTheme(e.target.value);
+  };
+
+  $("#acc-guide-btn").onclick = () => openGuideModal();
+
   $("#acc-logout").onclick = async () => {
     await api("/api/auth/logout", { method: "POST" });
     state.user = null;
@@ -766,8 +899,69 @@ function renderAccountPanel() {
     saveJson(SESSION_KEY, {});
     renderAuthUI();
     showLanding(true);
-    showToast("Đã đăng xuất");
+    showToast(isEn ? "Signed out" : "Đã đăng xuất");
   };
+}
+
+function applyTheme(theme) {
+  state.theme = theme === "dark" ? "dark" : "light";
+  localStorage.setItem(THEME_KEY, state.theme);
+  document.documentElement.setAttribute("data-theme", state.theme);
+}
+
+function applyLanguage(lang) {
+  state.lang = lang === "en" ? "en" : "vi";
+  localStorage.setItem(LANG_KEY, state.lang);
+  const dict = I18N[state.lang];
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    const key = el.getAttribute("data-i18n");
+    if (dict[key]) el.textContent = dict[key];
+  });
+  if ($("#list-title")) $("#list-title").textContent = dict.list_title;
+  if ($("#search-input")) $("#search-input").placeholder = dict.search_ph;
+}
+
+function openGuideModal() {
+  const isEn = state.lang === "en";
+  els.guideModal.innerHTML = `
+    <div class="modal-content">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow"><i data-lucide="help-circle" class="icon-xs"></i> ${isEn ? "Quick Onboarding" : "Hướng dẫn nhanh"}</p>
+          <h3>${isEn ? "How to use Kịp giờ" : "Thao tác sử dụng Kịp giờ"}</h3>
+        </div>
+        <button type="button" class="icon-btn" id="close-guide"><i data-lucide="x" class="icon-sm"></i></button>
+      </div>
+      <div class="form-stack">
+        <div class="guide-step">
+          <div class="guide-num">1</div>
+          <div>
+            <strong>${isEn ? "Find spots by your class schedule" : "Tìm quán theo lịch học"}</strong>
+            <p class="card-sub">${isEn ? "Pick your HUST building and next class time. The app filters restaurants you can reach, eat, and return in time." : "Chọn tòa nhà học (D9, C1...) và giờ vào lớp. Hệ thống tự tính thời gian đi bộ, ăn uống và gợi ý quán kịp giờ."}</p>
+          </div>
+        </div>
+        <div class="guide-step">
+          <div class="guide-num">2</div>
+          <div>
+            <strong>${isEn ? "Report live crowd status" : "Cập nhật tình hình quán realtime"}</strong>
+            <p class="card-sub">${isEn ? "Tap 'Report status' on any restaurant card to share current crowd level and wait time with other students." : "Bấm 'Báo tình hình' trên thẻ quán để chia sẻ độ đông (Vắng/Vừa/Đông) và thời gian chờ thực tế."}</p>
+          </div>
+        </div>
+        <div class="guide-step">
+          <div class="guide-num">3</div>
+          <div>
+            <strong>${isEn ? "Create a Group & Share Invite Link" : "Tạo nhóm ăn & Chia sẻ lời mời"}</strong>
+            <p class="card-sub">${isEn ? "Open 'Group Lunch', create a room, tap 'Copy invite link' to send to friends. Everyone votes live and the host confirms the winner!" : "Vào tab 'Nhóm ăn', tạo phòng mới rồi bấm 'Sao chép link mời' gửi cho bạn bè. Mọi người bình chọn realtime và chủ phòng chốt quán!"}</p>
+          </div>
+        </div>
+        <button type="button" class="btn-primary btn-lg" id="guide-done-btn">${isEn ? "Got it, let's start!" : "Đã hiểu, bắt đầu ngay!"}</button>
+      </div>
+    </div>
+  `;
+  els.guideModal.showModal();
+  renderIcons();
+  $("#close-guide").onclick = () => els.guideModal.close();
+  $("#guide-done-btn").onclick = () => els.guideModal.close();
 }
 
 async function syncGroupRoom() {
