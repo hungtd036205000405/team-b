@@ -88,31 +88,36 @@ export async function connectSupabase(seedRestaurants, seedGroups = [], env = pr
     return payload;
   }
 
-  await request("restaurants?on_conflict=id", {
-    method: "POST",
-    headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
-    body: JSON.stringify(seedRestaurants.map(toRestaurantRow))
-  });
-  const seedReviews = seedRestaurants.flatMap((shop) => shop.reviews.map((review) => ({
-    id: review.id,
-    restaurant_id: shop.id,
-    author: review.author,
-    stars: review.stars,
-    speed: review.speed,
-    hygiene: review.hygiene,
-    text: review.text,
-    created_at: review.createdAt
-  })));
-  await request("reviews?on_conflict=id", {
-    method: "POST",
-    headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
-    body: JSON.stringify(seedReviews)
-  });
-  await request("lunch_groups?on_conflict=code", {
-    method: "POST",
-    headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
-    body: JSON.stringify(seedGroups.map((group) => ({ code: group.code, data: group })))
-  });
+  const existingRestaurants = await request("restaurants?select=id&limit=1");
+  if (!existingRestaurants.length && seedRestaurants?.length) {
+    await request("restaurants?on_conflict=id", {
+      method: "POST",
+      headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+      body: JSON.stringify(seedRestaurants.map(toRestaurantRow))
+    });
+    const seedReviews = seedRestaurants.flatMap((shop) => shop.reviews.map((review) => ({
+      id: review.id,
+      restaurant_id: shop.id,
+      author: review.author,
+      stars: review.stars,
+      speed: review.speed,
+      hygiene: review.hygiene,
+      text: review.text,
+      created_at: review.createdAt
+    })));
+    await request("reviews?on_conflict=id", {
+      method: "POST",
+      headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+      body: JSON.stringify(seedReviews)
+    });
+    if (seedGroups?.length) {
+      await request("lunch_groups?on_conflict=code", {
+        method: "POST",
+        headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+        body: JSON.stringify(seedGroups.map((group) => ({ code: group.code, data: group })))
+      });
+    }
+  }
 
   const [restaurantRows, reviewRows, groupRows] = await Promise.all([
     request("restaurants?select=*&order=name.asc"),
