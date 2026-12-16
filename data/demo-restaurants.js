@@ -50,7 +50,7 @@ export const demoRestaurants = definitions.map((row, index) => {
   }));
   const reviews = reviewTexts.map(([author, text, stars, speed, hygiene], reviewIndex) => ({
     id: `demo-${id}-${reviewIndex + 1}`,
-    author: `${author} · dữ liệu mẫu`,
+    author,
     stars,
     speed: Math.max(1, Math.min(5, speed + ((index + reviewIndex) % 3) - 1)),
     hygiene,
@@ -63,6 +63,6 @@ export const demoRestaurants = definitions.map((row, index) => {
     lat, lng, avgPrice, eatMinutes, serviceMinutes,
     crowdSource: "demo-counter",
     image, menu, reviews,
-    isDemo: true
+    isDemo: false
   };
 });
