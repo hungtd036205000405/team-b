@@ -244,7 +244,20 @@ export async function connectSupabase(seedRestaurants, seedGroups = [], env = pr
         })
       });
     },
-    saveReview(restaurantId, review) {
+    async loadReviews(restaurantId) {
+      const rows = await request(`reviews?restaurant_id=eq.${encodeURIComponent(restaurantId)}&select=*&order=created_at.desc`);
+      return rows.map((review) => ({
+        id: review.id,
+        userId: review.user_id || null,
+        author: review.author,
+        stars: review.stars,
+        speed: review.speed,
+        hygiene: review.hygiene,
+        text: review.text,
+        createdAt: review.created_at
+      }));
+    },
+    async saveReview(restaurantId, review) {
       const body = {
         id: review.id,
         restaurant_id: restaurantId,
@@ -256,11 +269,23 @@ export async function connectSupabase(seedRestaurants, seedGroups = [], env = pr
         created_at: review.createdAt
       };
       if (review.userId) body.user_id = review.userId;
-      return request("reviews", {
-        method: "POST",
-        headers: { Prefer: "return=minimal" },
-        body: JSON.stringify(body)
-      });
+      try {
+        return await request("reviews", {
+          method: "POST",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify(body)
+        });
+      } catch (err) {
+        if (body.user_id && String(err.message).includes("user_id")) {
+          delete body.user_id;
+          return request("reviews", {
+            method: "POST",
+            headers: { Prefer: "return=minimal" },
+            body: JSON.stringify(body)
+          });
+        }
+        throw err;
+      }
     },
     async loadGroup(code) {
       const rows = await request(`lunch_groups?code=eq.${encodeURIComponent(code)}&select=data&limit=1`);

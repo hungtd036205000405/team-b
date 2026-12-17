@@ -625,9 +625,9 @@ async function openDetail(id) {
           </div>
         `).join("")}
       </div>
-      <h4>Đánh giá gần đây (${shop.reviews.length})</h4>
-      <div class="review-list">
-        ${shop.reviews.slice(0, 6).map((r) => `
+      <h4 id="detail-review-count">Đánh giá gần đây (${shop.reviews.length})</h4>
+      <div class="review-list" id="detail-reviews">
+        ${shop.reviews.slice(0, 8).map((r) => `
           <div class="review-item" style="flex-direction:column;align-items:flex-start;gap:4px">
             <div style="display:flex;justify-content:space-between;width:100%;align-items:center;gap:8px;flex-wrap:wrap">
               <strong>${escapeHtml(r.author)}</strong>
@@ -647,11 +647,11 @@ async function openDetail(id) {
         <div class="input-field">
           <input type="text" id="rv-text" minlength="5" placeholder="Nhận xét ngắn (tối thiểu 5 ký tự)..." required />
         </div>
-        <button type="submit" class="btn-primary">Gửi đánh giá</button>
+        <button type="submit" class="btn-primary" id="rv-submit-btn">Gửi đánh giá</button>
       </form>
     </div>
   `;
-  els.detail.showModal();
+  if (!els.detail.open) els.detail.showModal();
   renderIcons();
   $("#close-detail").onclick = () => els.detail.close();
   $("#detail-report-status").onclick = () => {
@@ -666,8 +666,13 @@ async function openDetail(id) {
       openAuthModal("login", () => openDetail(shop.id));
       return;
     }
+    const submitBtn = $("#rv-submit-btn");
+    if (submitBtn.disabled) return;
+    submitBtn.disabled = true;
+    const prevText = submitBtn.textContent;
+    submitBtn.textContent = "Đang gửi...";
     try {
-      await api(`/api/restaurants/${shop.id}/reviews`, {
+      const res = await api(`/api/restaurants/${shop.id}/reviews`, {
         method: "POST",
         body: JSON.stringify({
           stars: Number($("#rv-stars").value),
@@ -676,11 +681,28 @@ async function openDetail(id) {
           text: $("#rv-text").value.trim()
         })
       });
+      if (res.review) {
+        shop.reviews.unshift(res.review);
+        $("#detail-review-count").textContent = `Đánh giá gần đây (${shop.reviews.length})`;
+        $("#detail-reviews").innerHTML = shop.reviews.slice(0, 8).map((r) => `
+          <div class="review-item" style="flex-direction:column;align-items:flex-start;gap:4px">
+            <div style="display:flex;justify-content:space-between;width:100%;align-items:center;gap:8px;flex-wrap:wrap">
+              <strong>${escapeHtml(r.author)}</strong>
+              <span class="card-sub"><i data-lucide="star" class="icon-xs"></i> ${r.stars} · Tốc độ ${r.speed}/5 · Vệ sinh ${r.hygiene}/5</span>
+            </div>
+            <span class="card-sub">${escapeHtml(r.text)}</span>
+          </div>
+        `).join("");
+        renderIcons();
+      }
+      $("#rv-text").value = "";
       showToast("Cảm ơn bạn đã gửi đánh giá!");
-      await refresh();
-      openDetail(shop.id);
+      refresh().catch(() => {});
     } catch (err) {
       showToast(err.message);
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = prevText;
     }
   };
 }

@@ -786,6 +786,9 @@ export function createRequestHandler(state = loadStore(), options = {}) {
       if (detailMatch && req.method === "GET") {
         const shop = state.restaurants.find((item) => item.id === detailMatch[1]);
         if (!shop) return notFound(res);
+        if (persistence?.loadReviews) {
+          try { shop.reviews = await persistence.loadReviews(shop.id); } catch {}
+        }
         const building = BUILDINGS.find((item) => item.id === url.searchParams.get("building")) || BUILDINGS[0];
         const now = url.searchParams.get("now") ? new Date(url.searchParams.get("now")) : new Date();
         const windowInfo = safeWindow(url.searchParams.get("nextClassAt"), now);
