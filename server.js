@@ -779,6 +779,14 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         return send(res, 200, { ...windowInfo, building });
       }
       if (url.pathname === "/api/restaurants" && req.method === "GET") {
+        if (persistence?.loadStatusUpdates) {
+          try {
+            const allUpdates = await persistence.loadStatusUpdates();
+            for (const shop of state.restaurants) {
+              shop.statusUpdates = allUpdates.filter((u) => u.restaurantId === shop.id);
+            }
+          } catch {}
+        }
         const now = url.searchParams.get("now") ? new Date(url.searchParams.get("now")) : new Date();
         return send(res, 200, queryRestaurants(state, Object.fromEntries(url.searchParams), now));
       }
@@ -788,6 +796,9 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         if (!shop) return notFound(res);
         if (persistence?.loadReviews) {
           try { shop.reviews = await persistence.loadReviews(shop.id); } catch {}
+        }
+        if (persistence?.loadStatusUpdates) {
+          try { shop.statusUpdates = await persistence.loadStatusUpdates(shop.id); } catch {}
         }
         const building = BUILDINGS.find((item) => item.id === url.searchParams.get("building")) || BUILDINGS[0];
         const now = url.searchParams.get("now") ? new Date(url.searchParams.get("now")) : new Date();

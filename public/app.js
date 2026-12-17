@@ -518,6 +518,16 @@ function renderList() {
   });
 }
 
+function timeAgo(iso) {
+  if (!iso) return "";
+  const mins = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60000));
+  if (mins < 1) return "vừa xong";
+  if (mins < 60) return `${mins}p trước`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}g trước`;
+  return `${Math.floor(hrs / 24)} ngày trước`;
+}
+
 function crowdBadgeClass(level) {
   if (level === "Vắng" || level === "Ít") return "live-quiet";
   if (level === "Vừa" || level === "Trung bình") return "live-medium";
@@ -534,31 +544,48 @@ function openStatusModal(restaurantId) {
   const shop = state.result?.restaurants.find((r) => r.id === restaurantId);
   if (!shop) return;
 
+  const presets = { "Vắng": 2, "Vừa": 6, "Đông": 12, "Hết bàn": 25 };
+  const notePresets = ["Còn nhiều bàn trống", "Lên món nhanh", "Đang xếp hàng nhẹ", "Sắp hết món"];
   let selectedLevel = "Vừa";
+
   els.statusModal.innerHTML = `
     <div class="modal-content">
       <div class="modal-head">
         <div>
-          <p class="eyebrow">Cập nhật realtime</p>
+          <p class="eyebrow"><span class="live-dot"></span> Cập nhật tình hình realtime</p>
           <h3>${escapeHtml(shop.name)}</h3>
         </div>
         <button type="button" class="icon-btn" id="close-status"><i data-lucide="x" class="icon-sm"></i></button>
       </div>
       <form id="status-form" class="form-stack">
         <div class="crowd-grid">
-          ${["Vắng", "Vừa", "Đông", "Hết bàn"].map((lvl) => `
-            <button type="button" class="crowd-option ${lvl === selectedLevel ? "selected" : ""}" data-lvl="${lvl}">${lvl}</button>
+          ${[
+            ["Vắng", "Ít khách, vào ăn ngay"],
+            ["Vừa", "Còn bàn, chờ ngắn"],
+            ["Đông", "Khá đông, chờ lâu hơn"],
+            ["Hết bàn", "Quán kín chỗ"]
+          ].map(([lvl, desc]) => `
+            <button type="button" class="crowd-option ${lvl === selectedLevel ? "selected" : ""}" data-lvl="${lvl}">
+              <span style="display:block">${lvl}</span>
+              <span style="font-size:11px;font-weight:400;color:var(--muted)">${desc}</span>
+            </button>
           `).join("")}
         </div>
-        <label class="input-field">
-          Thời gian chờ ước tính (phút)
-          <input type="number" id="status-wait" min="0" max="120" value="5" required />
-        </label>
-        <label class="input-field">
-          Ghi chú nhanh (tuỳ chọn)
+        <div class="input-field">
+          <label for="status-wait">Thời gian chờ ước tính (phút)</label>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:4px">
+            ${[0, 5, 10, 15, 25].map((m) => `<button type="button" class="chip wait-chip" data-wait="${m}">${m}p</button>`).join("")}
+          </div>
+          <input type="number" id="status-wait" min="0" max="120" value="6" required />
+        </div>
+        <div class="input-field">
+          <label for="status-note">Ghi chú nhanh (tuỳ chọn)</label>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:4px">
+            ${notePresets.map((t) => `<button type="button" class="chip note-chip" data-note="${escapeHtml(t)}">${escapeHtml(t)}</button>`).join("")}
+          </div>
           <input type="text" id="status-note" maxlength="140" placeholder="VD: Còn 3 bàn trống, lên món nhanh..." />
-        </label>
-        <button type="submit" class="btn-primary">Gửi cập nhật ngay</button>
+        </div>
+        <button type="submit" class="btn-primary btn-lg" id="status-submit-btn">Gửi cập nhật ngay</button>
       </form>
     </div>
   `;
@@ -569,17 +596,29 @@ function openStatusModal(restaurantId) {
     btn.onclick = () => {
       selectedLevel = btn.dataset.lvl;
       els.statusModal.querySelectorAll(".crowd-option").forEach((b) => b.classList.toggle("selected", b === btn));
+      $("#status-wait").value = presets[selectedLevel] ?? 5;
     };
+  });
+  els.statusModal.querySelectorAll(".wait-chip").forEach((btn) => {
+    btn.onclick = () => ($("#status-wait").value = btn.dataset.wait);
+  });
+  els.statusModal.querySelectorAll(".note-chip").forEach((btn) => {
+    btn.onclick = () => ($("#status-note").value = btn.dataset.note);
   });
   $("#status-form").onsubmit = async (e) => {
     e.preventDefault();
+    const submitBtn = $("#status-submit-btn");
+    if (submitBtn.disabled) return;
+    submitBtn.disabled = true;
+    const prevText = submitBtn.textContent;
+    submitBtn.textContent = "Đang gửi...";
     try {
       await api(`/api/restaurants/${restaurantId}/status`, {
         method: "POST",
         body: JSON.stringify({
           crowdLevel: selectedLevel,
           waitMinutes: Number($("#status-wait").value),
-          note: $("#status-note").value
+          note: $("#status-note").value.trim()
         })
       });
       els.statusModal.close();
@@ -587,6 +626,9 @@ function openStatusModal(restaurantId) {
       await refresh();
     } catch (err) {
       showToast(err.message);
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = prevText;
     }
   };
 }
@@ -612,6 +654,18 @@ async function openDetail(id) {
       <div class="card-actions" style="margin-bottom:12px">
         <a class="btn-secondary" href="${escapeHtml(shop.mapsUrl)}" target="_blank" rel="noopener" style="text-align:center;text-decoration:none"><i data-lucide="map-pin" class="icon-sm"></i> Chỉ đường</a>
         <button type="button" class="btn-primary" id="detail-report-status"><i data-lucide="activity" class="icon-sm"></i> Báo tình hình</button>
+      </div>
+      <h4>Tình hình quán gần đây (Live)</h4>
+      <div class="review-list" style="margin-bottom:14px">
+        ${shop.statusUpdates?.length ? shop.statusUpdates.slice(0, 5).map((u) => `
+          <div class="review-item" style="flex-direction:column;align-items:flex-start;gap:4px">
+            <div style="display:flex;justify-content:space-between;width:100%;align-items:center;gap:8px;flex-wrap:wrap">
+              <strong>${escapeHtml(u.userName)}</strong>
+              <span class="badge ${crowdBadgeClass(u.crowdLevel)}">${escapeHtml(u.crowdLevel)} · ~${u.waitMinutes}p · ${timeAgo(u.createdAt)}</span>
+            </div>
+            ${u.note ? `<span class="card-sub">${escapeHtml(u.note)}</span>` : ""}
+          </div>
+        `).join("") : `<p class="card-sub">Chưa có cập nhật trực tiếp nào gần đây.</p>`}
       </div>
       <h4>Thực đơn tiêu biểu</h4>
       <div class="menu-list">

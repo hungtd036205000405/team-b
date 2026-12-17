@@ -228,20 +228,37 @@ export async function connectSupabase(seedRestaurants, seedGroups = [], env = pr
         body: JSON.stringify({ used_at: new Date().toISOString() })
       });
     },
-    saveStatusUpdate(restaurantId, update) {
+    async loadStatusUpdates(restaurantId = null) {
+      const filter = restaurantId
+        ? `restaurant_id=eq.${encodeURIComponent(restaurantId)}&`
+        : "";
+      const rows = await request(`restaurant_status_updates?${filter}select=*&order=created_at.desc&limit=100`);
+      return rows.map((s) => ({
+        id: s.id,
+        restaurantId: s.restaurant_id,
+        userId: s.user_id,
+        userName: s.user_name,
+        crowdLevel: s.crowd_level,
+        waitMinutes: Number(s.wait_minutes),
+        note: s.note || "",
+        createdAt: s.created_at
+      }));
+    },
+    async saveStatusUpdate(restaurantId, update) {
+      const body = {
+        id: update.id,
+        restaurant_id: restaurantId,
+        user_id: update.userId || null,
+        user_name: update.userName,
+        crowd_level: update.crowdLevel,
+        wait_minutes: update.waitMinutes,
+        note: update.note || "",
+        created_at: update.createdAt
+      };
       return request("restaurant_status_updates", {
         method: "POST",
         headers: { Prefer: "return=minimal" },
-        body: JSON.stringify({
-          id: update.id,
-          restaurant_id: restaurantId,
-          user_id: update.userId || null,
-          user_name: update.userName,
-          crowd_level: update.crowdLevel,
-          wait_minutes: update.waitMinutes,
-          note: update.note || "",
-          created_at: update.createdAt
-        })
+        body: JSON.stringify(body)
       });
     },
     async loadReviews(restaurantId) {
