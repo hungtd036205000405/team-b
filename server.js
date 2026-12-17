@@ -96,7 +96,7 @@ export function crowdAt(shop, when) {
   const latest = Array.isArray(shop.statusUpdates) ? shop.statusUpdates[0] : null;
   if (latest && latest.createdAt) {
     const ageMs = date.getTime() - Date.parse(latest.createdAt);
-    if (ageMs >= -60000 && ageMs <= 2 * 60 * 60 * 1000) {
+    if (ageMs >= -60000 && ageMs <= 12 * 60 * 60 * 1000) {
       return {
         level: latest.crowdLevel,
         waitMinutes: Number(latest.waitMinutes || 0),

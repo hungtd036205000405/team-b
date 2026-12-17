@@ -477,7 +477,9 @@ function renderList() {
     const safetyLabel = shop.fits ? `Kịp giờ (${shop.totalMinutes}p)` : `Có thể trễ (${shop.totalMinutes}p)`;
     const crowd = shop.crowd;
     const crowdClass = crowd ? crowdBadgeClass(crowd.level) : "";
-    const crowdText = crowd ? `${crowd.isLive ? "Live · " : ""}${crowd.level} (~${crowd.waitMinutes}p chờ)` : "Chưa rõ độ đông";
+    const crowdText = crowd
+      ? `${crowd.isLive ? "Live · " : ""}${crowd.level} (~${crowd.waitMinutes}p)${crowd.isLive && crowd.updatedAt ? ` · ${timeAgo(crowd.updatedAt)}` : ""}`
+      : "Chưa rõ độ đông";
 
     return `
       <article class="card">
