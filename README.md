@@ -23,6 +23,13 @@ Mở `http://localhost:4173`. Nếu chưa có `.env`, app chạy bằng dữ li�
 
 Các đánh giá mới được ghi vào `reviews`; trạng thái phòng nhóm được ghi vào `lunch_groups`. Dữ liệu quán ban đầu nằm trong `data/restaurants.js` và được nạp một lần vào project Supabase. Hai mươi bốn quán bổ sung cùng review và ba phòng nhóm minh họa đều có nhãn demo để phân biệt với nội dung thực tế.
 
+## Dữ liệu quán và tòa nhà
+
+- `data/restaurants.js`: 22 quán có thật quanh ĐHBK Hà Nội. Tên, vị trí lấy từ OpenStreetMap (© OpenStreetMap contributors) hoặc Foody / các bài tổng hợp quán quanh Bách Khoa (vị trí ước lượng theo số nhà). **Thực đơn, giá từng món, thời gian phục vụ là số liệu tham khảo; ảnh món là ảnh minh họa; đánh giá đi kèm ghi rõ "(đánh giá mẫu)".** Nên thay bằng dữ liệu khảo sát thực tế khi có.
+- Tọa độ các tòa giảng đường (D3–D9, C1–C10, B1, TC, Thư viện Tạ Quang Bửu) lấy từ OpenStreetMap, khai báo trong `BUILDINGS` ở `server.js`.
+- `data/legacy-restaurants.js`: quán tự đặt của bản MVP cũ. Vẫn nằm trong database (cùng đánh giá) nhưng server không hiển thị nữa.
+- Sau khi sửa `data/restaurants.js`, chạy `npm run sync-data` để upsert quán, đánh giá mẫu và 3 nhóm demo lên Supabase. Lệnh này chỉ thêm/cập nhật, không xóa dữ liệu.
+
 ## Dữ liệu và quyền truy cập
 
 Server Node gọi Supabase REST API bằng service role key từ `.env`. Các bảng bật RLS và không có policy truy cập công khai. Không commit `.env` hoặc chia sẻ service role key.
@@ -31,7 +38,7 @@ Server Node gọi Supabase REST API bằng service role key từ `.env`. Các b�
 
 - Gợi ý cá nhân và nhóm dùng thời gian còn dư sau dự phòng 8 phút; có thể chọn tòa học tiếp theo. Người tham gia nhóm cập nhật điều kiện riêng để tính danh sách chung.
 - Trưởng nhóm đặt hạn biểu quyết. Khi hết hạn, phòng khóa bỏ phiếu và hiển thị lời nhắc chốt quán khi trưởng nhóm đang mở phòng.
-- Thời gian lên món chỉ hiển thị khi dữ liệu có trường menu `prepMinutes` và nguồn `prepSource`. Ảnh thực đơn mẫu và số liệu độ đông ước tính cần được kiểm chứng bằng dữ liệu thực tế. Chỉ hiển thị dự báo có nguồn, thời điểm cập nhật và số liệu theo giờ trong `crowd_profile` (mỗi mục gồm `startHour`, `endHour`, `level`, `waitMinutes` theo giờ Việt Nam).
+- Thời gian lên món và ăn của từng món (`prepMinutes`, `eatMinutes`) là ước lượng theo loại món, dùng để tính món nào kịp giờ; giao diện ghi rõ là ước lượng. Ảnh thực đơn mẫu và số liệu độ đông ước tính cần được kiểm chứng bằng dữ liệu thực tế. Chỉ hiển thị dự báo có nguồn, thời điểm cập nhật và số liệu theo giờ trong `crowd_profile` (mỗi mục gồm `startHour`, `endHour`, `level`, `waitMinutes` theo giờ Việt Nam).
 - Ảnh đánh giá JPEG/PNG/WebP tối đa 250 KB.
 - Chạy kiểm thử API với `npm test`. Kiểm thử trình duyệt desktop và mobile: `npm install`, `npx playwright install chromium`, sau đó `npm run test:browser`. Có thể chỉ định trình duyệt đã cài bằng biến môi trường `BROWSER_EXECUTABLE`.
 

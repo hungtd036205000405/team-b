@@ -1,225 +1,531 @@
-import { demoRestaurants } from "./demo-restaurants.js";
+import { IMAGES as IMG } from "./images.js";
 
-/** Dữ liệu mẫu quán quanh Đại học Bách khoa Hà Nội (HUST). Giá VND, ảnh minh họa món. */
-const originalRestaurants = [
-  {
-    id: "com-tam-co-nam",
-    name: "Cơm Tấm Cô Năm",
-    category: "Cơm tấm",
-    address: "12 Đại Cồ Việt, Hai Bà Trưng, Hà Nội",
-    lat: 21.00715,
-    lng: 105.84255,
-    avgPrice: 35000,
-    eatMinutes: 18,
-    serviceMinutes: 8,
-    crowdSource: "counter",
-    image: "https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=1200&q=80",
+/**
+ * Quán ăn có thật quanh Đại học Bách khoa Hà Nội (HUST).
+ *
+ * Nguồn:
+ *  - "osm": tên và tọa độ lấy từ OpenStreetMap (© OpenStreetMap contributors, ODbL), tra ngày 21/12/2026.
+ *  - "web": tên, địa chỉ (và giá/giờ mở cửa nếu có) từ Foody, menuqr.vn và các bài tổng hợp quán quanh Bách Khoa.
+ *    Tọa độ của nhóm này được ước lượng theo số nhà trên tuyến phố (đối chiếu các ngõ trên OpenStreetMap), sai số vài chục mét.
+ *
+ * Lưu ý: thực đơn, giá từng món và thời gian phục vụ là GIÁ THAM KHẢO do nhóm ước lượng,
+ * ảnh món là ảnh minh họa, đánh giá đi kèm là ĐÁNH GIÁ MẪU (ghi rõ trong tên tác giả).
+ * Hãy thay bằng dữ liệu khảo sát thực tế khi có.
+ */
+
+/**
+ * Thông tin từng món phục vụ bài toán "ăn kịp giờ vào lớp" (ƯỚC LƯỢNG theo loại món, chưa đo tại quán):
+ * [phút lên món, phút ăn, mang đi được?, loại ("main" món chính | "side" gọi kèm | "drink" đồ uống), mô tả cụ thể]
+ */
+const MENU_DETAILS = {
+  "nha-an-a15/com-suat": [2, 15, true, "main", "Cơm + 2 món mặn chọn tại quầy (thịt kho, đậu sốt, trứng...), rau luộc, canh. Món có sẵn, lấy là ăn."],
+  "nha-an-a15/com-ga": [3, 15, true, "main", "Cơm trắng, đùi/má đùi gà rán hoặc luộc, dưa góp. Gà làm sẵn, chỉ cần lấy suất."],
+  "nha-an-a15/com-trung": [2, 12, true, "main", "Cơm, trứng rán, rau và canh. Suất nhỏ, ăn nhanh nhất ở nhà ăn."],
+  "nha-an-sv-quoc-te/com-suat": [2, 15, true, "main", "Cơm + món mặn theo thực đơn ngày, rau, canh. Tự chọn tại quầy."],
+  "nha-an-sv-quoc-te/bun-xao": [5, 12, true, "main", "Bún hoặc mì xào thịt bò/gà với rau cải. Xào theo lượt nên chờ lâu hơn cơm."],
+  "nha-an-sv-quoc-te/com-chay": [2, 15, true, "main", "Cơm, đậu phụ sốt cà, rau xào, canh rau. Món có sẵn."],
+  "cang-tin-b5-9/com-suat": [2, 15, true, "main", "Cơm + 1–2 món mặn có sẵn, rau, canh."],
+  "cang-tin-b5-9/bun-bo": [4, 15, false, "main", "Bún, thịt bò tái/chín, nước dùng nóng. Món nước, khó mang đi."],
+  "cang-tin-b5-9/mi-tom": [4, 10, false, "main", "Mì gói nấu với trứng và rau. Ăn nhanh khi chỉ còn ít phút."],
+  "bun-oc-chuoi-dau/bun-oc": [4, 15, false, "main", "Bún, ốc luộc, cà chua, đậu rán, nước dùng chua nhẹ. Món nước nóng, nên ngồi ăn."],
+  "bun-oc-chuoi-dau/bun-oc-chuoi-dau": [5, 18, false, "main", "Bún ốc thêm chuối xanh, đậu om, tía tô. Phần no, ăn lâu hơn bún ốc thường."],
+  "bun-oc-chuoi-dau/them-dau": [1, 0, false, "side", "Đậu rán thêm, gọi kèm bát bún."],
+  "lotteria-bach-khoa/com-ga": [5, 12, true, "main", "Cơm trắng, gà rán sốt, salad bắp cải. Có hộp mang đi."],
+  "lotteria-bach-khoa/combo-ga": [6, 15, true, "main", "2 miếng gà rán, khoai tây chiên, nước ngọt."],
+  "lotteria-bach-khoa/burger": [5, 8, true, "main", "Burger bò, rau, sốt. Cầm tay ăn được khi vừa đi vừa ăn."],
+  "popeyes-le-thanh-nghi/com-ga": [5, 12, true, "main", "Cơm, gà rán giòn, salad. Có hộp mang đi."],
+  "popeyes-le-thanh-nghi/combo-2-mieng": [6, 15, true, "main", "2 miếng gà, khoai, nước ngọt. Phần lớn, hợp đi nhóm."],
+  "popeyes-le-thanh-nghi/burger-ga": [5, 8, true, "main", "Burger gà giòn, rau, sốt. Ăn nhanh, mang đi tiện."],
+  "maru-tran-dai-nghia/tokbokki": [10, 20, false, "main", "Gà rán sốt cay ngọt với bánh gạo tokbokki. Nấu theo order, nên ngồi ăn."],
+  "maru-tran-dai-nghia/kimbap": [4, 10, true, "main", "Cơm cuộn rong biển với trứng, xúc xích, rau củ. Cắt sẵn, mang đi tiện."],
+  "maru-tran-dai-nghia/com-tron": [7, 15, true, "main", "Cơm trộn rau củ, thịt bò, trứng, sốt gochujang."],
+  "banh-mi-vo-ong-vang-141/thap-cam": [3, 8, true, "main", "Bánh mì pate, chả, thịt nguội, dưa chua, rau thơm. Quán bán mang đi."],
+  "banh-mi-vo-ong-vang-141/pate-trung": [3, 7, true, "main", "Bánh mì pate với trứng ốp, dưa chua. Suất nhẹ, ăn nhanh."],
+  "banh-mi-vo-ong-vang-141/xuc-xich": [3, 7, true, "main", "Bánh mì xúc xích nướng, sốt, dưa leo."],
+  "com-tho-bach-khoa/tho-ga": [8, 15, true, "main", "Cơm nấu trong thố đất với gà, nấm, trứng. Phải chờ thố chín."],
+  "com-tho-bach-khoa/tho-bo": [8, 15, true, "main", "Cơm thố thịt bò, rau cải, trứng. Phần no."],
+  "com-tho-bach-khoa/tho-trung": [7, 12, true, "main", "Cơm thố trứng và xúc xích. Rẻ nhất thực đơn."],
+  "ong-gia-bach-khoa/banh-mi": [2, 7, true, "main", "Bánh mì pate, chả, dưa chua. Mua là đi ngay."],
+  "ong-gia-bach-khoa/banh-bao": [1, 5, true, "main", "Bánh bao nhân thịt trứng cút, hấp sẵn."],
+  "ong-gia-bach-khoa/sua-dau": [1, 3, true, "drink", "Sữa đậu nành đóng chai."],
+  "youone-hotdog/hotdog-pho-mai": [5, 8, true, "main", "Xúc xích bọc phô mai kéo sợi, chiên xù kiểu Hàn. Cầm tay ăn được."],
+  "youone-hotdog/hotdog-xuc-xich": [5, 7, true, "main", "Hotdog xúc xích chiên xù, rắc đường và sốt."],
+  "youone-hotdog/tra-dao": [3, 5, true, "drink", "Trà đào, đá."],
+  "kfc-tran-dai-nghia/com-ga": [5, 12, true, "main", "Cơm, gà rán/gà sốt, salad. Có hộp mang đi."],
+  "kfc-tran-dai-nghia/combo": [6, 15, true, "main", "2 miếng gà rán, khoai, nước ngọt."],
+  "kfc-tran-dai-nghia/burger": [5, 8, true, "main", "Burger tôm, rau, sốt. Ăn nhanh."],
+  "quan-thi-met/met-nho": [8, 20, false, "main", "Bún lá, đậu rán, chả cốm, mắm tôm, rau thơm. Món ngồi ăn, mất thời gian."],
+  "quan-thi-met/met-day-du": [10, 25, false, "main", "Mẹt thêm thịt luộc, dồi, nem. Hợp khi nghỉ dài hoặc đi nhóm."],
+  "quan-thi-met/nem": [3, 0, false, "side", "Nem rán thêm, gọi kèm mẹt."],
+  "bun-rieu-huyen-anh/bun-rieu": [4, 15, false, "main", "Bún, riêu cua, đậu rán, cà chua, rau sống. Món nước nóng."],
+  "bun-rieu-huyen-anh/bun-rieu-oc": [5, 15, false, "main", "Bún riêu cua thêm ốc."],
+  "bun-rieu-huyen-anh/bun-rieu-suon": [5, 18, false, "main", "Bún riêu cua thêm sườn sụn. Phần no, ăn lâu hơn."],
+  "banh-mi-vo-ong-vang-tqb/thap-cam": [3, 8, true, "main", "Bánh mì pate, chả, thịt nguội, dưa chua. Quán bán mang đi."],
+  "banh-mi-vo-ong-vang-tqb/pate-trung": [3, 7, true, "main", "Bánh mì pate trứng ốp. Suất nhẹ, mua về lớp ăn kịp."],
+  "hoa-qua-dam-ngo-36/hoa-qua-dam": [3, 10, true, "main", "Xoài, dưa hấu, thanh long, mít dầm với nước cốt dừa và đá bào."],
+  "hoa-qua-dam-ngo-36/sua-chua": [3, 10, true, "main", "Hoa quả dầm thêm sữa chua. Món mát, không thay bữa chính."],
+  "lau-phan-tqb/buffet": [10, 60, false, "main", "Buffet lẩu: nồi nước dùng, thịt, rau, viên thả lẩu. Cần ít nhất 1 tiếng."],
+  "lau-phan-tqb/nuoc": [1, 0, false, "drink", "Nước ngọt lon."],
+  "banh-mi-dung-hanh/gio-cha": [2, 7, true, "main", "Bánh mì kẹp giò lụa, chả, dưa chuột. Mua là đi."],
+  "banh-mi-dung-hanh/pate": [2, 6, true, "main", "Bánh mì pate, dưa chuột, rau mùi."],
+  "bun-oc-chuc-thuy/bun-oc": [4, 15, false, "main", "Bún, ốc, cà chua, đậu rán, nước dùng chua. Món nước, nên ngồi ăn."],
+  "bun-oc-chuc-thuy/bun-oc-suon": [5, 18, false, "main", "Bún ốc thêm sườn sụn. Phần no."],
+  "bun-cha-chan/bun-cha": [6, 18, true, "main", "Bún, chả miếng và chả viên nướng than, nước mắm chua ngọt, rau sống."],
+  "bun-cha-chan/nem": [3, 0, false, "side", "Nem rán thêm, gọi kèm bún chả."],
+  "com-tam-oc-sai-gon/suon": [6, 15, true, "main", "Cơm tấm, sườn nướng, bì, chả trứng, mỡ hành, nước mắm."],
+  "com-tam-oc-sai-gon/suon-trung": [7, 15, true, "main", "Cơm tấm sườn nướng thêm trứng ốp."],
+  "bo-to-quan-moc/bo-to": [15, 45, false, "main", "Bò tơ tái chanh/nướng ăn kèm rau, chấm tương. Món ngồi nhậu, không hợp nghỉ trưa."],
+  "bo-to-quan-moc/lau": [15, 50, false, "main", "Lẩu bò cho nhóm 3–4 người. Cần ít nhất 1 tiếng."]
+};
+
+const SAMPLE = "(đánh giá mẫu)";
+let reviewSeq = 0;
+function sampleReviews(id, rows) {
+  return rows.map(([author, stars, speed, hygiene, text], i) => ({
+    id: `${id}-rv${++reviewSeq}`,
+    author: `${author} ${SAMPLE}`,
+    stars,
+    speed,
+    hygiene,
+    text,
+    createdAt: new Date(Date.UTC(2026, 11, 8 + (i * 3 + reviewSeq) % 12, 4 + (reviewSeq % 3), (reviewSeq * 7) % 60)).toISOString()
+  }));
+}
+
+function shop({ id, name, category, address, lat, lng, avgPrice, eatMinutes, serviceMinutes, image, menu, reviews, source }) {
+  return {
+    id,
+    name,
+    category,
+    address,
+    lat,
+    lng,
+    avgPrice,
+    eatMinutes,
+    serviceMinutes,
+    crowdSource: "time-slot-estimate",
+    source,
+    image,
+    menu: menu.map(([mid, mname, price, description, mimg]) => {
+      const detail = MENU_DETAILS[`${id}/${mid}`];
+      if (!detail) throw new Error(`Thiếu MENU_DETAILS cho ${id}/${mid}`);
+      const [prepMinutes, eatMinutes, takeaway, kind, desc] = detail;
+      return {
+        id: mid,
+        name: mname,
+        price,
+        description: desc || description,
+        image: mimg,
+        prepMinutes,
+        eatMinutes,
+        takeaway,
+        kind
+      };
+    }),
+    reviews: sampleReviews(id, reviews)
+  };
+}
+
+export const restaurants = [
+  // ===== Trong khuôn viên / sát trường (OpenStreetMap) =====
+  shop({
+    id: "nha-an-a15",
+    name: "Nhà ăn A15 (Nhà ăn 1-5)",
+    category: "Cơm suất · Nhà ăn",
+    address: "15 Tạ Quang Bửu (Nhà A15), ĐHBK Hà Nội",
+    lat: 21.00439, lng: 105.8476,
+    avgPrice: 30000, eatMinutes: 15, serviceMinutes: 4,
+    image: IMG.comSuat, source: "osm",
     menu: [
-      { id: "suon", name: "Cơm tấm sườn", price: 35000, description: "Sườn nướng, bì, mỡ hành. Suất sinh viên gọi nhiều nhất.", image: "https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=800&q=80", popular: true },
-      { id: "bi", name: "Cơm tấm bì chả", price: 30000, description: "Bì, chả trứng, đồ chua. Ăn nhanh giữa hai ca.", image: "https://images.unsplash.com/photo-1455619452474-d2be8b1e70cd?auto=format&fit=crop&w=800&q=80", popular: true },
-      { id: "suon-trung", name: "Cơm tấm sườn trứng", price: 40000, description: "Thêm trứng ốp. Phần no, phù hợp nếu tiết sau dài.", image: "https://images.unsplash.com/photo-1495214783159-3503fd1b572d?auto=format&fit=crop&w=800&q=80", popular: false }
+      ["com-suat", "Cơm suất 2 món", 30000, "Cơm, 2 món mặn tự chọn, rau và canh.", IMG.comSuat, true],
+      ["com-ga", "Cơm gà", 35000, "Cơm kèm gà rán hoặc gà luộc.", IMG.comGa, true],
+      ["com-trung", "Cơm trứng", 25000, "Suất nhẹ, giá thấp.", IMG.comTrung]
     ],
     reviews: [
-      { id: "ct1", author: "Lan Anh", stars: 5, speed: 4, hygiene: 4, text: "Giờ nghỉ trưa đông nhưng bê món khá nhanh, bàn ổn.", createdAt: "2026-12-07T04:10:00.000Z" },
-      { id: "ct2", author: "Minh Quân", stars: 4, speed: 5, hygiene: 4, text: "Gần cổng Đại Cồ Việt, kịp về D9 nếu gọi suất sẵn.", createdAt: "2026-12-08T05:02:00.000Z" }
+      ["Sinh viên K68", 4, 5, 4, "Lấy cơm theo kiểu tự chọn nên ra suất rất nhanh."],
+      ["Sinh viên K67", 4, 4, 4, "Gần các giảng đường D, tiện ăn giữa hai ca."]
     ]
-  },
-  {
-    id: "banh-mi-ba-lan",
-    name: "Bánh Mì Bà Lan",
-    category: "Bánh mì",
-    address: "Cổng phụ nhà D9, đường Trần Đại Nghĩa, Hà Nội",
-    lat: 21.00435,
-    lng: 105.84315,
-    avgPrice: 20000,
-    eatMinutes: 10,
-    serviceMinutes: 3,
-    crowdSource: "counter",
-    image: "https://images.unsplash.com/photo-1600454309261-3dc9b7597637?auto=format&fit=crop&w=1200&q=80",
+  }),
+  shop({
+    id: "nha-an-sv-quoc-te",
+    name: "Nhà ăn sinh viên quốc tế",
+    category: "Cơm suất · Nhà ăn",
+    address: "Khu KTX B8, ĐHBK Hà Nội",
+    lat: 21.00543, lng: 105.84641,
+    avgPrice: 35000, eatMinutes: 15, serviceMinutes: 5,
+    image: IMG.comChay, source: "osm",
     menu: [
-      { id: "thit", name: "Bánh mì thịt nướng", price: 20000, description: "Pate, thịt nướng, đồ chua. Ăn tại chỗ hoặc mang đi.", image: "https://images.unsplash.com/photo-1600454309261-3dc9b7597637?auto=format&fit=crop&w=800&q=80", popular: true },
-      { id: "trung", name: "Bánh mì trứng", price: 15000, description: "Suất nhẹ khi sắp đến giờ vào lớp.", image: "https://images.unsplash.com/photo-1553909489-cd47e0907980?auto=format&fit=crop&w=800&q=80", popular: true },
-      { id: "dac-biet", name: "Bánh mì đặc biệt", price: 25000, description: "Đủ nhân, vẫn xong trong khoảng 10 phút.", image: "https://images.unsplash.com/photo-1509722747041-616f39b57569?auto=format&fit=crop&w=800&q=80", popular: false }
+      ["com-suat", "Cơm suất", 35000, "Cơm, món mặn theo ngày, rau và canh.", IMG.comSuat, true],
+      ["bun-xao", "Bún/mì xào", 30000, "Thay đổi theo ngày.", IMG.miXao],
+      ["com-chay", "Cơm chay", 30000, "Đậu, rau và món chay theo ngày.", IMG.comChay]
     ],
     reviews: [
-      { id: "bm1", author: "Hà My", stars: 5, speed: 5, hygiene: 4, text: "Ra món gần như ngay. Hợp khi chỉ còn một tiết trống ngắn.", createdAt: "2026-12-08T06:20:00.000Z" },
-      { id: "bm2", author: "Đức Anh", stars: 4, speed: 5, hygiene: 3, text: "Nhanh và rẻ. Chỗ ngồi ít, thường ăn đứng.", createdAt: "2026-12-09T03:40:00.000Z" }
+      ["Sinh viên K68", 4, 4, 5, "Chỗ ngồi rộng, sạch sẽ."],
+      ["Sinh viên K69", 4, 4, 4, "Giờ cao điểm hơi đông nhưng xếp hàng nhanh."]
     ]
-  },
-  {
-    id: "bun-cha-34",
-    name: "Bún Chả 34",
+  }),
+  shop({
+    id: "cang-tin-b5-9",
+    name: "Căng tin B5-9",
+    category: "Cơm · Bún · Căng tin",
+    address: "Khu KTX B5–B9, ĐHBK Hà Nội",
+    lat: 21.00624, lng: 105.84712,
+    avgPrice: 30000, eatMinutes: 15, serviceMinutes: 5,
+    image: IMG.bunBo, source: "osm",
+    menu: [
+      ["com-suat", "Cơm suất", 30000, "Cơm và món mặn theo ngày.", IMG.comSuat, true],
+      ["bun-bo", "Bún bò", 35000, "Bát bún nóng, ăn nhanh.", IMG.bunBo],
+      ["mi-tom", "Mì trứng", 20000, "Bữa nhẹ khi sát giờ học.", IMG.miTrung]
+    ],
+    reviews: [
+      ["Sinh viên KTX", 4, 4, 3, "Rẻ, tiện cho người ở KTX."],
+      ["Sinh viên K67", 3, 4, 3, "Món đơn giản nhưng đủ no."]
+    ]
+  }),
+  shop({
+    id: "bun-oc-chuoi-dau",
+    name: "Bún Ốc Chuối Đậu",
+    category: "Bún ốc",
+    address: "Gần KTX B7, khu ĐHBK Hà Nội",
+    lat: 21.00596, lng: 105.84584,
+    avgPrice: 35000, eatMinutes: 18, serviceMinutes: 6,
+    image: IMG.bunOcDau, source: "osm",
+    menu: [
+      ["bun-oc", "Bún ốc", 30000, "Ốc, cà chua, nước dùng chua nhẹ.", IMG.bunOc, true],
+      ["bun-oc-chuoi-dau", "Bún ốc chuối đậu", 40000, "Thêm chuối đậu om.", IMG.bunOcDau, true],
+      ["them-dau", "Thêm đậu rán", 10000, "Gọi kèm.", IMG.dauRan]
+    ],
+    reviews: [
+      ["Sinh viên K68", 5, 4, 4, "Ngồi gần trường, đi bộ vài phút là tới."],
+      ["Sinh viên K66", 4, 3, 4, "Trưa hay phải chờ chỗ ngồi."]
+    ]
+  }),
+  shop({
+    id: "lotteria-bach-khoa",
+    name: "Lotteria Bách Khoa",
+    category: "Gà rán · Burger",
+    address: "Góc Lê Thanh Nghị – Trần Đại Nghĩa, Hai Bà Trưng",
+    lat: 21.00197, lng: 105.84523,
+    avgPrice: 65000, eatMinutes: 15, serviceMinutes: 6,
+    image: IMG.burgerBo, source: "osm",
+    menu: [
+      ["com-ga", "Cơm gà sốt", 45000, "Phần cơm gọn, ăn nhanh.", IMG.comGa, true],
+      ["combo-ga", "Combo gà rán + nước", 75000, "Gà rán, khoai, nước.", IMG.gaRan, true],
+      ["burger", "Burger bò", 45000, "Có thể mang đi.", IMG.burgerBo]
+    ],
+    reviews: [
+      ["Sinh viên K68", 4, 4, 5, "Sạch, có điều hòa, ra món nhanh."],
+      ["Sinh viên K67", 3, 4, 4, "Hơi đắt so với cơm bình dân."]
+    ]
+  }),
+  shop({
+    id: "popeyes-le-thanh-nghi",
+    name: "Popeyes Lê Thanh Nghị",
+    category: "Gà rán",
+    address: "104 Lê Thanh Nghị, Hai Bà Trưng",
+    lat: 21.002, lng: 105.8463,
+    avgPrice: 75000, eatMinutes: 15, serviceMinutes: 6,
+    image: IMG.gaRan, source: "osm",
+    menu: [
+      ["com-ga", "Cơm gà giòn", 55000, "Phần cơm một người.", IMG.comGa, true],
+      ["combo-2-mieng", "Combo 2 miếng gà", 89000, "Gà, khoai, nước.", IMG.gaRan, true],
+      ["burger-ga", "Burger gà", 55000, "Có thể mang đi.", IMG.burgerGa]
+    ],
+    reviews: [
+      ["Sinh viên K69", 4, 4, 5, "Không gian sạch, hợp đi nhóm."],
+      ["Sinh viên K68", 4, 4, 4, "Ngân sách sinh viên thì thỉnh thoảng mới ăn."]
+    ]
+  }),
+
+  // ===== Phố Trần Đại Nghĩa (Foody / bài tổng hợp, tọa độ ước lượng theo số nhà) =====
+  shop({
+    id: "maru-tran-dai-nghia",
+    name: "Maru – Đồ ăn Hàn Quốc",
+    category: "Đồ Hàn · Tokbokki",
+    address: "133 Trần Đại Nghĩa, Hai Bà Trưng",
+    lat: 21.002, lng: 105.8452,
+    avgPrice: 50000, eatMinutes: 20, serviceMinutes: 10,
+    image: IMG.comTron, source: "web",
+    menu: [
+      ["tokbokki", "Gà sốt tokbokki", 55000, "Món được nhắc nhiều ở quán.", IMG.tokbokki, true],
+      ["kimbap", "Kimbap", 35000, "Ăn nhanh hoặc mang đi.", IMG.kimbap, true],
+      ["com-tron", "Cơm trộn", 50000, "Phần một người.", IMG.comTron]
+    ],
+    reviews: [
+      ["Sinh viên K68", 4, 3, 4, "Đông vào giờ trưa, nên gọi trước."],
+      ["Sinh viên K67", 5, 3, 4, "Hợp đi nhóm 3–4 người."]
+    ]
+  }),
+  shop({
+    id: "banh-mi-vo-ong-vang-141",
+    name: "Bánh Mì Vợ Ong Vàng",
+    category: "Bánh mì (mang đi)",
+    address: "141 Trần Đại Nghĩa, Hai Bà Trưng",
+    lat: 21.0017, lng: 105.8452,
+    avgPrice: 25000, eatMinutes: 8, serviceMinutes: 3,
+    image: IMG.banhMi, source: "web",
+    menu: [
+      ["thap-cam", "Bánh mì thập cẩm", 25000, "Chỉ bán mang đi.", IMG.banhMi, true],
+      ["pate-trung", "Bánh mì pate trứng", 20000, "Suất nhẹ khi sát giờ.", IMG.banhMiTrung, true],
+      ["xuc-xich", "Bánh mì xúc xích", 25000, "Mang về lớp ăn.", IMG.banhMiXucXich]
+    ],
+    reviews: [
+      ["Sinh viên K68", 5, 5, 4, "Mua mang đi, không mất thời gian ngồi."],
+      ["Sinh viên K69", 4, 5, 4, "Nhiều vị để chọn."]
+    ]
+  }),
+  shop({
+    id: "com-tho-bach-khoa",
+    name: "Cơm Thố Bách Khoa",
+    category: "Cơm thố",
+    address: "157 Trần Đại Nghĩa, Hai Bà Trưng",
+    lat: 21.0011, lng: 105.8453,
+    avgPrice: 40000, eatMinutes: 18, serviceMinutes: 8,
+    image: IMG.thoGa, source: "web",
+    menu: [
+      ["tho-ga", "Cơm thố gà", 40000, "Món phổ biến, giá trong khoảng 25–50k.", IMG.thoGa, true],
+      ["tho-bo", "Cơm thố bò", 50000, "Phần no.", IMG.thoBo, true],
+      ["tho-trung", "Cơm thố trứng xúc xích", 30000, "Suất rẻ.", IMG.thoTrung]
+    ],
+    reviews: [
+      ["Sinh viên K67", 4, 4, 4, "Giá hợp túi tiền, quán quen của nhiều bạn."],
+      ["Sinh viên K68", 4, 3, 4, "Giờ cao điểm phải đợi thố chín."]
+    ]
+  }),
+  shop({
+    id: "ong-gia-bach-khoa",
+    name: "Ông Già Bách Khoa – Bánh mì & Bánh bao",
+    category: "Bánh mì · Bánh bao",
+    address: "2B2 Ngõ 213 Trần Đại Nghĩa, Hai Bà Trưng",
+    lat: 20.9982, lng: 105.8462,
+    avgPrice: 20000, eatMinutes: 8, serviceMinutes: 3,
+    image: IMG.banhBao, source: "web",
+    menu: [
+      ["banh-mi", "Bánh mì", 20000, "Giá trong khoảng 5–30k.", IMG.banhMiThit, true],
+      ["banh-bao", "Bánh bao", 15000, "Ăn nhanh, mang đi.", IMG.banhBao, true],
+      ["sua-dau", "Sữa đậu", 8000, "Uống kèm.", IMG.suaDau]
+    ],
+    reviews: [
+      ["Sinh viên K66", 4, 5, 4, "Rẻ, tiện mua mang đi."],
+      ["Sinh viên K68", 4, 5, 3, "Đi bộ hơi xa nếu học ở dãy C."]
+    ]
+  }),
+  shop({
+    id: "youone-hotdog",
+    name: "Youone Hotdog",
+    category: "Hotdog Hàn · Ăn nhanh",
+    address: "7 Ngõ 94 Trần Đại Nghĩa, Hai Bà Trưng",
+    lat: 20.99796, lng: 105.84549,
+    avgPrice: 35000, eatMinutes: 10, serviceMinutes: 5,
+    image: IMG.hotdogPhoMai, source: "osm",
+    menu: [
+      ["hotdog-pho-mai", "Hotdog phô mai", 35000, "Món chính của quán.", IMG.hotdogPhoMai, true],
+      ["hotdog-xuc-xich", "Hotdog xúc xích", 30000, "Ăn nhanh, mang đi.", IMG.hotdog],
+      ["tra-dao", "Trà đào", 25000, "Đồ uống kèm.", IMG.traDao]
+    ],
+    reviews: [
+      ["Sinh viên K69", 4, 4, 4, "Mở 10:00–21:30, hợp bữa nhẹ."],
+      ["Sinh viên K68", 4, 4, 4, "Không gian nhỏ, nên mang đi."]
+    ]
+  }),
+  shop({
+    id: "kfc-tran-dai-nghia",
+    name: "KFC Trần Đại Nghĩa",
+    category: "Gà rán",
+    address: "Phố Trần Đại Nghĩa (gần ngõ 100), Hai Bà Trưng",
+    lat: 20.99774, lng: 105.84578,
+    avgPrice: 75000, eatMinutes: 15, serviceMinutes: 6,
+    image: IMG.gaRan2, source: "osm",
+    menu: [
+      ["com-ga", "Cơm gà", 49000, "Phần cơm một người.", IMG.comGa, true],
+      ["combo", "Combo gà rán", 89000, "Gà, khoai, nước.", IMG.gaRan2, true],
+      ["burger", "Burger tôm", 49000, "Có thể mang đi.", IMG.burgerTom]
+    ],
+    reviews: [
+      ["Sinh viên K67", 4, 4, 5, "Ổn định, sạch sẽ."],
+      ["Sinh viên K68", 3, 4, 4, "Hơi xa trường nếu nghỉ ngắn."]
+    ]
+  }),
+  shop({
+    id: "quan-thi-met",
+    name: "Quán Thị Mẹt",
+    category: "Bún đậu mắm tôm",
+    address: "Phố Trần Đại Nghĩa, Hai Bà Trưng",
+    lat: 20.99698, lng: 105.84597,
+    avgPrice: 45000, eatMinutes: 25, serviceMinutes: 10,
+    image: IMG.bunDauDayDu, source: "osm",
+    menu: [
+      ["met-nho", "Mẹt bún đậu 1 người", 45000, "Bún, đậu, chả cốm.", IMG.bunDau, true],
+      ["met-day-du", "Mẹt đầy đủ", 65000, "Thêm thịt, lòng, nem.", IMG.bunDauDayDu, true],
+      ["nem", "Thêm nem rán", 15000, "Gọi kèm.", IMG.nem]
+    ],
+    reviews: [
+      ["Sinh viên K68", 5, 3, 4, "Ngon nhưng ngồi ăn lâu, hợp khi nghỉ dài."],
+      ["Sinh viên K67", 4, 3, 4, "Đi nhóm vui, giờ trưa đông."]
+    ]
+  }),
+  shop({
+    id: "bun-rieu-huyen-anh",
+    name: "Bún riêu Huyền Anh",
+    category: "Bún riêu",
+    address: "245 Trần Đại Nghĩa, Hai Bà Trưng",
+    lat: 20.997, lng: 105.8459,
+    avgPrice: 35000, eatMinutes: 18, serviceMinutes: 7,
+    image: IMG.bunRieuOc, source: "web",
+    menu: [
+      ["bun-rieu", "Bún riêu cua", 35000, "Riêu cua, đậu rán.", IMG.bunRieu, true],
+      ["bun-rieu-oc", "Bún riêu ốc", 40000, "Thêm ốc.", IMG.bunRieuOc],
+      ["bun-rieu-suon", "Bún riêu sườn", 45000, "Phần no.", IMG.bunRieuSuon]
+    ],
+    reviews: [
+      ["Sinh viên K68", 4, 4, 4, "Nước dùng vừa miệng."],
+      ["Sinh viên K69", 4, 4, 3, "Hơi xa nếu học dãy C."]
+    ]
+  }),
+
+  // ===== Tạ Quang Bửu / Lê Thanh Nghị (bài tổng hợp, tọa độ ước lượng) =====
+  shop({
+    id: "banh-mi-vo-ong-vang-tqb",
+    name: "Bánh Mì Vợ Ong Vàng (Tạ Quang Bửu)",
+    category: "Bánh mì (mang đi)",
+    address: "10 Tạ Quang Bửu, Hai Bà Trưng",
+    lat: 21.0051, lng: 105.8473,
+    avgPrice: 25000, eatMinutes: 8, serviceMinutes: 3,
+    image: IMG.banhMiThit, source: "web",
+    menu: [
+      ["thap-cam", "Bánh mì thập cẩm", 25000, "Chỉ bán mang đi.", IMG.banhMi, true],
+      ["pate-trung", "Bánh mì pate trứng", 20000, "Suất nhẹ khi sát giờ.", IMG.banhMiTrung, true]
+    ],
+    reviews: [
+      ["Sinh viên K67", 5, 5, 4, "Ngay cạnh trường, mua xong về lớp kịp."],
+      ["Sinh viên K68", 4, 5, 4, "Giờ trưa có hàng nhưng đi nhanh."]
+    ]
+  }),
+  shop({
+    id: "hoa-qua-dam-ngo-36",
+    name: "Hoa Quả Dầm Ngõ 36 Lê Thanh Nghị",
+    category: "Hoa quả dầm · Tráng miệng",
+    address: "16 Ngõ 36 Lê Thanh Nghị, Hai Bà Trưng",
+    lat: 21.0037, lng: 105.8498,
+    avgPrice: 15000, eatMinutes: 12, serviceMinutes: 4,
+    image: IMG.hoaQua, source: "web",
+    menu: [
+      ["hoa-qua-dam", "Hoa quả dầm", 13000, "Giá tham khảo khoảng 13k/bát.", IMG.hoaQua, true],
+      ["sua-chua", "Hoa quả dầm sữa chua", 16000, "Thêm sữa chua.", IMG.hoaQuaSuaChua, true]
+    ],
+    reviews: [
+      ["Sinh viên K68", 5, 4, 4, "Món mát sau bữa trưa."],
+      ["Sinh viên K66", 4, 4, 4, "Ngõ nhỏ, hơi khó tìm lần đầu."]
+    ]
+  }),
+  shop({
+    id: "lau-phan-tqb",
+    name: "Lẩu Phan",
+    category: "Lẩu buffet",
+    address: "Số 109 E7 Tạ Quang Bửu, Hai Bà Trưng",
+    lat: 21.00167, lng: 105.84918,
+    avgPrice: 140000, eatMinutes: 60, serviceMinutes: 10,
+    image: IMG.lau, source: "web",
+    menu: [
+      ["buffet", "Buffet lẩu", 139000, "Hợp đi nhóm buổi tối, không hợp nghỉ trưa ngắn.", IMG.lau, true],
+      ["nuoc", "Nước ngọt", 15000, "Gọi thêm.", IMG.nuocNgot]
+    ],
+    reviews: [
+      ["Sinh viên K67", 4, 3, 4, "Đi nhóm buổi tối thì hợp."],
+      ["Sinh viên K68", 4, 3, 4, "Nghỉ trưa ngắn thì không kịp."]
+    ]
+  }),
+
+  // ===== Ngoài cổng phía bắc (Lê Đại Hành, Mai Hắc Đế, Hoa Lư) – OpenStreetMap =====
+  shop({
+    id: "banh-mi-dung-hanh",
+    name: "Bánh Mì Giò Chả Dũng Hạnh",
+    category: "Bánh mì giò chả",
+    address: "20 Lê Đại Hành, Hai Bà Trưng",
+    lat: 21.00984, lng: 105.85008,
+    avgPrice: 25000, eatMinutes: 8, serviceMinutes: 4,
+    image: IMG.banhMiGioCha, source: "osm",
+    menu: [
+      ["gio-cha", "Bánh mì giò chả", 25000, "Món chính của quán.", IMG.banhMiGioCha, true],
+      ["pate", "Bánh mì pate", 20000, "Mang đi.", IMG.banhMiThit]
+    ],
+    reviews: [
+      ["Sinh viên K68", 4, 5, 4, "Mua nhanh, nhưng đi bộ khá xa."],
+      ["Sinh viên K69", 4, 4, 4, "Hợp khi học buổi chiều ở C1."]
+    ]
+  }),
+  shop({
+    id: "bun-oc-chuc-thuy",
+    name: "Bún Ốc Chúc Thúy",
+    category: "Bún ốc",
+    address: "109 Mai Hắc Đế, Hai Bà Trưng",
+    lat: 21.0095, lng: 105.85086,
+    avgPrice: 40000, eatMinutes: 18, serviceMinutes: 7,
+    image: IMG.bunOcSuon, source: "osm",
+    menu: [
+      ["bun-oc", "Bún ốc", 40000, "Ốc, cà chua.", IMG.bunOc, true],
+      ["bun-oc-suon", "Bún ốc sườn sụn", 50000, "Phần no.", IMG.bunOcSuon]
+    ],
+    reviews: [
+      ["Sinh viên K67", 4, 4, 4, "Ngon, nhưng cần khoảng nghỉ dài."],
+      ["Sinh viên K68", 4, 3, 4, "Trưa đông khách."]
+    ]
+  }),
+  shop({
+    id: "bun-cha-chan",
+    name: "Bún Chả Chan",
     category: "Bún chả",
-    address: "34 Trần Đại Nghĩa, Hai Bà Trưng, Hà Nội",
-    lat: 21.00555,
-    lng: 105.84435,
-    avgPrice: 40000,
-    eatMinutes: 22,
-    serviceMinutes: 10,
-    crowdSource: "counter",
-    image: "https://images.unsplash.com/photo-1526318472351-c75fcf070305?auto=format&fit=crop&w=1200&q=80",
+    address: "114 Mai Hắc Đế, Hai Bà Trưng",
+    lat: 21.01022, lng: 105.85067,
+    avgPrice: 45000, eatMinutes: 20, serviceMinutes: 8,
+    image: IMG.bunCha, source: "osm",
     menu: [
-      { id: "bun-cha", name: "Bún chả Hà Nội", price: 40000, description: "Chả nướng than, nước mắm chua ngọt, rau sống.", image: "https://images.unsplash.com/photo-1526318472351-c75fcf070305?auto=format&fit=crop&w=800&q=80", popular: true },
-      { id: "nem", name: "Thêm nem cua bể", price: 15000, description: "Một chiếc nem, gọi kèm khi đi nhóm.", image: "https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?auto=format&fit=crop&w=800&q=80", popular: true },
-      { id: "nuoc", name: "Trà đá", price: 5000, description: "Tách lạnh, phục vụ cùng bún.", image: "https://images.unsplash.com/photo-1556679343-c7306c1976bc?auto=format&fit=crop&w=800&q=80", popular: false }
+      ["bun-cha", "Bún chả", 45000, "Chả nướng, nước chấm.", IMG.bunCha, true],
+      ["nem", "Thêm nem", 15000, "Gọi kèm.", IMG.nem]
     ],
     reviews: [
-      { id: "bc1", author: "Thu Hà", stars: 5, speed: 4, hygiene: 4, text: "Nước chấm ổn, bếp ra đĩa đều. Nên đến trước 11h40.", createdAt: "2026-12-06T05:15:00.000Z" },
-      { id: "bc2", author: "Quốc Bảo", stars: 4, speed: 3, hygiene: 5, text: "Bàn sạch. Giờ cao điểm phải chờ thêm vài phút.", createdAt: "2026-12-09T04:48:00.000Z" }
+      ["Sinh viên K69", 4, 4, 4, "Nướng thơm, đi nhóm ổn."],
+      ["Sinh viên K68", 4, 3, 4, "Xa trường, chỉ đi khi nghỉ dài."]
     ]
-  },
-  {
-    id: "pho-ga-bach-khoa",
-    name: "Phở Gà Bách Khoa",
-    category: "Phở",
-    address: "18 Tạ Quang Bửu, Hai Bà Trưng, Hà Nội",
-    lat: 21.0049,
-    lng: 105.8451,
-    avgPrice: 35000,
-    eatMinutes: 20,
-    serviceMinutes: 9,
-    crowdSource: "counter",
-    image: "https://images.unsplash.com/photo-1582878826629-29b7ad1cdc43?auto=format&fit=crop&w=1200&q=80",
+  }),
+  shop({
+    id: "com-tam-oc-sai-gon",
+    name: "Cơm tấm Ốc Sài Gòn",
+    category: "Cơm tấm",
+    address: "21 Đoàn Trần Nghiệp, Hai Bà Trưng",
+    lat: 21.01176, lng: 105.84839,
+    avgPrice: 50000, eatMinutes: 18, serviceMinutes: 8,
+    image: IMG.comTamSuon, source: "osm",
     menu: [
-      { id: "pho-ga", name: "Phở gà", price: 35000, description: "Nước trong, thịt gà xé. Suất phổ biến với sinh viên.", image: "https://images.unsplash.com/photo-1582878826629-29b7ad1cdc43?auto=format&fit=crop&w=800&q=80", popular: true },
-      { id: "pho-tai", name: "Phở tái", price: 40000, description: "Thịt tái, bánh phở dai.", image: "https://images.unsplash.com/photo-1555126634-323283e090fa?auto=format&fit=crop&w=800&q=80", popular: true },
-      { id: "quay", name: "Quẩy", price: 5000, description: "Một chiếc, ăn kèm.", image: "https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=800&q=80", popular: false }
+      ["suon", "Cơm tấm sườn", 50000, "Sườn nướng, bì chả.", IMG.comTamSuon, true],
+      ["suon-trung", "Cơm tấm sườn trứng", 60000, "Thêm trứng ốp.", IMG.comTamTrung]
     ],
     reviews: [
-      { id: "pg1", author: "Ngọc", stars: 4, speed: 4, hygiene: 5, text: "Bát sạch, nước dùng không bị mặn. Đi bộ từ thư viện khoảng 8 phút.", createdAt: "2026-12-08T02:25:00.000Z" },
-      { id: "pg2", author: "Khôi", stars: 5, speed: 4, hygiene: 4, text: "Gọi xong là có bát, hợp giờ nghỉ trưa.", createdAt: "2026-12-09T06:05:00.000Z" }
+      ["Sinh viên K68", 4, 4, 4, "Phần đầy đặn."],
+      ["Sinh viên K67", 4, 3, 4, "Hơi xa, phải đi bộ hơn 10 phút."]
     ]
-  },
-  {
-    id: "com-nha-c1",
-    name: "Cơm Văn Phòng Nhà C1",
-    category: "Cơm văn phòng",
-    address: "Khu nhà C1, Đại học Bách khoa Hà Nội",
-    lat: 21.0059,
-    lng: 105.8462,
-    avgPrice: 25000,
-    eatMinutes: 15,
-    serviceMinutes: 4,
-    crowdSource: "counter",
-    image: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=1200&q=80",
+  }),
+  shop({
+    id: "bo-to-quan-moc",
+    name: "Bò tơ quán Mộc",
+    category: "Bò tơ · Nhà hàng",
+    address: "2 Hoa Lư, Hai Bà Trưng",
+    lat: 21.01018, lng: 105.84767,
+    avgPrice: 150000, eatMinutes: 50, serviceMinutes: 15,
+    image: IMG.boNuong, source: "osm",
     menu: [
-      { id: "suat-ga", name: "Suất gà xối mỡ", price: 30000, description: "Cơm, gà, rau luộc. Xuất trong vài phút.", image: "https://images.unsplash.com/photo-1598103442097-8b74394b95c6?auto=format&fit=crop&w=800&q=80", popular: true },
-      { id: "suat-thit", name: "Suất thịt kho", price: 25000, description: "Canh trong ngày và dưa góp.", image: "https://images.unsplash.com/photo-1604908176997-125f25cc6f3d?auto=format&fit=crop&w=800&q=80", popular: true },
-      { id: "suat-dau", name: "Suất đậu sốt cà", price: 20000, description: "Suất chay nhẹ, giá thấp.", image: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=800&q=80", popular: false }
+      ["bo-to", "Bò tơ (suất)", 150000, "Hợp liên hoan nhóm, không hợp nghỉ trưa.", IMG.boNuong, true],
+      ["lau", "Lẩu bò", 250000, "Cho nhóm 3–4 người.", IMG.lauBo]
     ],
     reviews: [
-      { id: "c1", author: "Phương", stars: 4, speed: 5, hygiene: 3, text: "Nhanh, no, đúng tầm ví sinh viên. Chỗ ngồi cơ bản.", createdAt: "2026-12-07T06:30:00.000Z" },
-      { id: "c2", author: "Trí", stars: 4, speed: 5, hygiene: 4, text: "Lấy suất mang về lớp nếu sắp hết giờ nghỉ.", createdAt: "2026-12-09T01:12:00.000Z" }
+      ["Sinh viên K66", 4, 3, 4, "Đi liên hoan lớp thì hợp."],
+      ["Sinh viên K68", 4, 2, 4, "Không kịp nếu nghỉ trưa ngắn."]
     ]
-  },
-  {
-    id: "bun-dau-le-thanh-nghi",
-    name: "Bún Đậu Lê Thanh Nghị",
-    category: "Bún đậu",
-    address: "52 Lê Thanh Nghị, Hai Bà Trưng, Hà Nội",
-    lat: 21.0027,
-    lng: 105.8474,
-    avgPrice: 55000,
-    eatMinutes: 30,
-    serviceMinutes: 12,
-    crowdSource: "counter",
-    image: "https://images.unsplash.com/photo-1455619452474-d2be8b1e70cd?auto=format&fit=crop&w=1200&q=80",
-    menu: [
-      { id: "me-nho", name: "Mẹt nhỏ", price: 45000, description: "Đậu, chả cốm, bún. Vừa một người đói.", image: "https://images.unsplash.com/photo-1455619452474-d2be8b1e70cd?auto=format&fit=crop&w=800&q=80", popular: true },
-      { id: "me-vua", name: "Mẹt vừa", price: 75000, description: "Cho hai người. Cần khung nghỉ dài.", image: "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=800&q=80", popular: true },
-      { id: "cha", name: "Thêm chả cốm", price: 15000, description: "Một miếng chả rán.", image: "https://images.unsplash.com/photo-1529042410759-befb1204b468?auto=format&fit=crop&w=800&q=80", popular: false }
-    ],
-    reviews: [
-      { id: "bd1", author: "My", stars: 5, speed: 3, hygiene: 4, text: "Ngon nhưng ngồi ăn lâu, chỉ nên đi khi còn hơn một tiếng.", createdAt: "2026-12-05T07:00:00.000Z" },
-      { id: "bd2", author: "Long", stars: 4, speed: 2, hygiene: 4, text: "Giờ 12h phải chờ chỗ. Không hợp ca học sát.", createdAt: "2026-12-08T05:55:00.000Z" }
-    ]
-  },
-  {
-    id: "chay-an-lac",
-    name: "Quán Chay An Lạc",
-    category: "Món chay",
-    address: "27 Trần Đại Nghĩa, Hai Bà Trưng, Hà Nội",
-    lat: 21.0061,
-    lng: 105.8439,
-    avgPrice: 30000,
-    eatMinutes: 18,
-    serviceMinutes: 7,
-    crowdSource: "counter",
-    image: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=1200&q=80",
-    menu: [
-      { id: "com-chay", name: "Cơm chay thập cẩm", price: 30000, description: "Nấm, đậu, rau theo ngày.", image: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=800&q=80", popular: true },
-      { id: "bun-chay", name: "Bún chay", price: 30000, description: "Nước thanh, nhiều rau.", image: "https://images.unsplash.com/photo-1540189549336-e6e99c3679fe?auto=format&fit=crop&w=800&q=80", popular: true },
-      { id: "che", name: "Chè đậu xanh", price: 12000, description: "Món tráng miệng nhẹ.", image: "https://images.unsplash.com/photo-1563805042-7684c019e1cb?auto=format&fit=crop&w=800&q=80", popular: false }
-    ],
-    reviews: [
-      { id: "ch1", author: "Hương", stars: 5, speed: 4, hygiene: 5, text: "Bếp gọn, bàn sạch. Ra món đều.", createdAt: "2026-12-07T03:18:00.000Z" },
-      { id: "ch2", author: "Nam", stars: 4, speed: 4, hygiene: 5, text: "Giá ổn với suất chay gần trường.", createdAt: "2026-12-09T02:44:00.000Z" }
-    ]
-  },
-  {
-    id: "com-rang-dong-duong",
-    name: "Cơm Rang Đông Dương",
-    category: "Cơm rang",
-    address: "9 Giải Phóng, Hai Bà Trưng, Hà Nội",
-    lat: 21.0034,
-    lng: 105.8412,
-    avgPrice: 35000,
-    eatMinutes: 16,
-    serviceMinutes: 8,
-    crowdSource: null,
-    image: "https://images.unsplash.com/photo-1603133872878-684f208fb84b?auto=format&fit=crop&w=1200&q=80",
-    menu: [
-      { id: "rang-duong", name: "Cơm rang dưa bò", price: 35000, description: "Dưa cải, bò, hành. Suất một người.", image: "https://images.unsplash.com/photo-1603133872878-684f208fb84b?auto=format&fit=crop&w=800&q=80", popular: true },
-      { id: "rang-hai-san", name: "Cơm rang hải sản", price: 45000, description: "Tôm, mực. Giá cao hơn suất bò.", image: "https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=800&q=80", popular: false },
-      { id: "trung-chien", name: "Trứng chiên", price: 8000, description: "Thêm đĩa trứng.", image: "https://images.unsplash.com/photo-1482049016688-2d3e1b311543?auto=format&fit=crop&w=800&q=80", popular: true }
-    ],
-    reviews: [
-      { id: "cr1", author: "Vy", stars: 4, speed: 4, hygiene: 3, text: "Món ổn. Quán chưa có người đếm chỗ chờ nên mình không rõ đông hay không.", createdAt: "2026-12-06T08:10:00.000Z" },
-      { id: "cr2", author: "Sơn", stars: 3, speed: 3, hygiene: 4, text: "Được việc khi muốn ăn mặn nhanh. Chỗ ngồi hẹp.", createdAt: "2026-12-08T07:22:00.000Z" }
-    ]
-  },
-  {
-    id: "mi-vit-tiem",
-    name: "Mì Vịt Tiềm Giải Phóng",
-    category: "Mì vịt",
-    address: "145 Giải Phóng, Hoàng Mai, Hà Nội",
-    lat: 20.9986,
-    lng: 105.841,
-    avgPrice: 70000,
-    eatMinutes: 35,
-    serviceMinutes: 18,
-    crowdSource: "counter",
-    image: "https://images.unsplash.com/photo-1557872943-16a5ac26437e?auto=format&fit=crop&w=1200&q=80",
-    menu: [
-      { id: "vit", name: "Mì vịt tiềm", price: 70000, description: "Ninh lâu, ăn chậm. Khó kịp ca học sát.", image: "https://images.unsplash.com/photo-1557872943-16a5ac26437e?auto=format&fit=crop&w=800&q=80", popular: true },
-      { id: "mi-hoanh-thanh", name: "Mì hoành thánh", price: 45000, description: "Nhẹ hơn suất vịt.", image: "https://images.unsplash.com/photo-1585032226651-759b368d7246?auto=format&fit=crop&w=800&q=80", popular: false }
-    ],
-    reviews: [
-      { id: "mv1", author: "Khoa", stars: 4, speed: 2, hygiene: 4, text: "Ngon nhưng nấu lâu và quán xa cổng trường.", createdAt: "2026-12-04T09:00:00.000Z" },
-      { id: "mv2", author: "Chi", stars: 4, speed: 2, hygiene: 4, text: "Chỉ đi cuối tuần hoặc khi không có tiết sau.", createdAt: "2026-12-07T09:30:00.000Z" }
-    ]
-  },
-  {
-    id: "lau-nuong-sv",
-    name: "Lẩu Nướng Sinh Viên",
-    category: "Lẩu nướng",
-    address: "88 Lê Thanh Nghị, Hai Bà Trưng, Hà Nội",
-    lat: 21.0012,
-    lng: 105.8492,
-    avgPrice: 90000,
-    eatMinutes: 45,
-    serviceMinutes: 15,
-    crowdSource: "counter",
-    image: "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=1200&q=80",
-    menu: [
-      { id: "nuong", name: "Set nướng một người", price: 90000, description: "Thịt, rau, nước lẩu. Cần nhóm và nhiều thời gian.", image: "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=800&q=80", popular: true },
-      { id: "lau", name: "Lẩu thái nhỏ", price: 120000, description: "Cho 2–3 người. Vượt ngân sách ăn trưa thường.", image: "https://images.unsplash.com/photo-1569718212165-3a8278d5f624?auto=format&fit=crop&w=800&q=80", popular: false }
-    ],
-    reviews: [
-      { id: "ln1", author: "Đạt", stars: 4, speed: 2, hygiene: 3, text: "Hợp liên hoan, không hợp nghỉ trưa 45 phút.", createdAt: "2026-12-03T11:00:00.000Z" },
-      { id: "ln2", author: "Linh", stars: 3, speed: 2, hygiene: 3, text: "Chờ than và ngồi lâu. Giá cao so với cơm bình dân.", createdAt: "2026-12-08T10:12:00.000Z" }
-    ]
-  }
+  })
 ];
 
-export const restaurants = [...originalRestaurants, ...demoRestaurants];
+/** Mô tả nguồn hiển thị ở trang chi tiết quán. */
+export const SOURCE_NOTES = {
+  osm: "Tên & vị trí quán: OpenStreetMap. Giá, thực đơn, ảnh: tham khảo/minh họa.",
+  web: "Tên & địa chỉ quán: Foody và các bài tổng hợp quán quanh Bách Khoa (vị trí ước lượng theo số nhà). Giá, thực đơn, ảnh: tham khảo/minh họa."
+};

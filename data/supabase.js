@@ -65,6 +65,45 @@ function fromRestaurantRow(row, reviews) {
   };
 }
 
+/**
+ * Thêm/cập nhật (upsert) quán, đánh giá mẫu và nhóm demo lên Supabase. Không xóa dòng nào.
+ * Dùng cho scripts/sync-real-data.mjs khi bộ dữ liệu quán trong code thay đổi.
+ */
+export async function syncSeedData(seedRestaurants, seedGroups = [], env = process.env) {
+  if (!hasSupabaseConfig(env)) throw new Error(`Thiếu cấu hình Supabase: ${requiredEnv.join(" và ")}`);
+  const baseUrl = env.SUPABASE_URL.replace(/\/+$/, "");
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
+  const headers = { apikey: serviceKey, "Content-Type": "application/json" };
+  if (!serviceKey.startsWith("sb_secret_")) headers.Authorization = `Bearer ${serviceKey}`;
+  async function upsert(table, conflict, rows, mode) {
+    if (!rows.length) return 0;
+    const res = await fetch(`${baseUrl}/rest/v1/${table}?on_conflict=${conflict}`, {
+      method: "POST",
+      headers: { ...headers, Prefer: `resolution=${mode},return=minimal` },
+      body: JSON.stringify(rows)
+    });
+    if (!res.ok) throw new Error(`Supabase ${res.status} (${table}): ${await res.text()}`);
+    return rows.length;
+  }
+  const restaurants = await upsert("restaurants", "id", seedRestaurants.map(toRestaurantRow), "merge-duplicates");
+  const reviews = await upsert("reviews", "id", seedRestaurants.flatMap((shop) => shop.reviews.map((review) => ({
+    id: review.id,
+    restaurant_id: shop.id,
+    author: review.author,
+    stars: review.stars,
+    speed: review.speed,
+    hygiene: review.hygiene,
+    text: review.text,
+    created_at: review.createdAt
+  }))), "ignore-duplicates");
+  const groups = await upsert("lunch_groups", "code", seedGroups.map((group) => ({
+    code: group.code,
+    data: group,
+    updated_at: new Date().toISOString()
+  })), "merge-duplicates");
+  return { restaurants, reviews, groups };
+}
+
 export async function connectSupabase(seedRestaurants, seedGroups = [], env = process.env) {
   if (!hasSupabaseConfig(env)) throw new Error(`Thiếu cấu hình Supabase: ${requiredEnv.join(" và ")}`);
   const baseUrl = env.SUPABASE_URL.replace(/\/+$/, "");

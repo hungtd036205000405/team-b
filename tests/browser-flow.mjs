@@ -31,7 +31,7 @@ try {
   await page.locator("#next-class").fill(local);
   await page.locator("#next-class").dispatchEvent("change");
   await page.locator("#return-building").selectOption("C1");
-  await wait(page, "#list .badge.safe");
+  await wait(page, "#list .card-verdict.safe");
   assert.match(await page.locator("#banner-copy").innerText(), /phút ăn an toàn/);
   await page.locator("#open-filters").click();
   await wait(page, "#filters-panel");

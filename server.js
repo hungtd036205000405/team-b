@@ -3,7 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { restaurants as seedRestaurants } from "./data/restaurants.js";
+import { restaurants as seedRestaurants, SOURCE_NOTES } from "./data/restaurants.js";
+import { legacyRestaurants } from "./data/legacy-restaurants.js";
 import { demoGroups } from "./data/demo-groups.js";
 import { connectSupabase, hasSupabaseConfig } from "./data/supabase.js";
 
@@ -12,14 +13,35 @@ const PORT = Number(process.env.PORT || 4173);
 const PUBLIC_DIR = path.join(__dirname, "public");
 const STORE_PATH = path.join(__dirname, "data", "store.json");
 
+// Tọa độ các tòa giảng đường ĐHBK Hà Nội lấy từ OpenStreetMap (© OpenStreetMap contributors).
 export const BUILDINGS = [
-  { id: "D9", name: "Nhà D9", lat: 21.00405, lng: 105.84305 },
-  { id: "D8", name: "Nhà D8", lat: 21.0047, lng: 105.8444 },
-  { id: "C1", name: "Nhà C1", lat: 21.00585, lng: 105.84605 },
-  { id: "C3", name: "Nhà C3", lat: 21.0064, lng: 105.8447 },
-  { id: "TV", name: "Thư viện Tạ Quang Bửu", lat: 21.0052, lng: 105.8454 },
-  { id: "CONG", name: "Cổng Đại Cồ Việt", lat: 21.00735, lng: 105.8427 }
+  { id: "D9", name: "Nhà D9", lat: 21.00382, lng: 105.84413 },
+  { id: "D8", name: "Nhà D8", lat: 21.00396, lng: 105.84267 },
+  { id: "D7", name: "Nhà D7", lat: 21.00409, lng: 105.84491 },
+  { id: "D6", name: "Nhà D6", lat: 21.0043, lng: 105.84269 },
+  { id: "D5", name: "Nhà D5", lat: 21.00436, lng: 105.84495 },
+  { id: "D3", name: "Nhà D3", lat: 21.00477, lng: 105.84501 },
+  { id: "D3-5", name: "Nhà D3-5", lat: 21.00451, lng: 105.84528 },
+  { id: "D4", name: "Nhà D4", lat: 21.00425, lng: 105.84207 },
+  { id: "C1", name: "Nhà C1", lat: 21.00705, lng: 105.84314 },
+  { id: "C2", name: "Nhà C2", lat: 21.0064, lng: 105.84232 },
+  { id: "C3", name: "Nhà C3", lat: 21.00657, lng: 105.84399 },
+  { id: "C5", name: "Nhà C5", lat: 21.00577, lng: 105.84404 },
+  { id: "C7", name: "Nhà C7", lat: 21.00559, lng: 105.84504 },
+  { id: "C9", name: "Nhà C9", lat: 21.00583, lng: 105.84221 },
+  { id: "C10", name: "Nhà C10", lat: 21.00545, lng: 105.84406 },
+  { id: "B1", name: "Nhà B1", lat: 21.0045, lng: 105.84662 },
+  { id: "TC", name: "Nhà TC", lat: 21.00271, lng: 105.84651 },
+  { id: "TV", name: "Thư viện Tạ Quang Bửu", lat: 21.00444, lng: 105.84413 }
 ];
+
+// Quán tự đặt của bản MVP cũ: vẫn giữ trong database (cùng đánh giá) nhưng không hiển thị nữa.
+const HIDDEN_RESTAURANT_IDS = new Set(legacyRestaurants.map((shop) => shop.id));
+const SOURCE_BY_ID = new Map(seedRestaurants.map((shop) => [shop.id, shop.source]));
+
+export function visibleRestaurants(list) {
+  return list.filter((shop) => !HIDDEN_RESTAURANT_IDS.has(shop.id));
+}
 
 const BUFFER_MINUTES = 8;
 const WALK_METERS_PER_MINUTE = 70;
@@ -149,9 +171,23 @@ export function crowdAt(shop, when) {
     waitMinutes,
     reliable: false,
     isLive: false,
+    estimated: true,
+    basis: "Ước tính theo khung giờ trưa",
     source: shop.crowdSource === "counter" ? "Mô hình theo khung giờ (dữ liệu mẫu)" : shop.crowdSource,
     updatedAt: shop.crowdUpdatedAt || null
   };
+}
+
+/** Lý do ngắn giải thích vì sao quán được gợi ý (theo bộ lọc cá nhân). */
+function reasonsFor({ spareMinutes, fits, walk, shop, rating, crowd, maxPrice }) {
+  const reasons = [];
+  if (fits) reasons.push(spareMinutes > 60 ? "Dư hơn 1 tiếng trước giờ vào lớp" : `Dư ${spareMinutes}p trước giờ vào lớp`);
+  if (walk <= 5) reasons.push(`Gần lớp (đi bộ ${walk}p)`);
+  if (shop.avgPrice <= Math.min(35000, maxPrice)) reasons.push("Vừa túi tiền");
+  if (shop.serviceMinutes <= 6) reasons.push(`Lên món nhanh (~${shop.serviceMinutes}p)`);
+  if (rating >= 4.5) reasons.push(`Đánh giá ${rating}★`);
+  if (crowd?.reliable && ["Vắng", "Ít"].includes(crowd.level)) reasons.push("Đang vắng khách");
+  return reasons.slice(0, 3);
 }
 
 function ratingOf(shop) {
@@ -197,17 +233,29 @@ function scoreOf({ walk, wait, shop, maxPrice }) {
   return Math.round((0.35 * proximity + 0.25 * speed + 0.2 * budget + 0.2 * rating) * 1000) / 1000;
 }
 
+/** Món chính nhanh nhất (lên món + ăn). Quán chưa có thời gian từng món thì dùng số liệu chung của quán. */
+export function quickestMeal(shop) {
+  const timed = (shop.menu || []).filter((m) =>
+    (m.kind || "main") === "main" && Number.isFinite(m.prepMinutes) && Number.isFinite(m.eatMinutes));
+  if (!timed.length) return { prepMinutes: 0, eatMinutes: shop.eatMinutes, dish: null };
+  const best = timed.reduce((a, b) => (a.prepMinutes + a.eatMinutes <= b.prepMinutes + b.eatMinutes ? a : b));
+  return { prepMinutes: best.prepMinutes, eatMinutes: best.eatMinutes, dish: best.name };
+}
+
 export function buildRestaurantView(shop, building, windowInfo, filters, when) {
   const meters = Math.round(haversineMeters(building, shop));
   const walk = walkMinutes(meters);
   const crowd = crowdAt(shop, when);
-  const wait = crowd?.reliable ? crowd.waitMinutes : Math.max(8, shop.serviceMinutes);
+  // Số phút chờ ước tính được hiển thị (có nhãn "Ước tính") thì cũng là số dùng để tính; không có nguồn thì dự phòng 8 phút.
+  const wait = crowd ? crowd.waitMinutes : 8;
+  const meal = quickestMeal(shop);
   const returnWalk = walkMinutes(Math.round(haversineMeters(filters.returnBuilding || building, shop)));
-  const totalMinutes = walk + wait + shop.eatMinutes + returnWalk;
+  const totalMinutes = walk + wait + meal.prepMinutes + meal.eatMinutes + returnWalk;
   const fitsTime = windowInfo.safeMinutes > 0 && totalMinutes <= windowInfo.safeMinutes && totalMinutes <= filters.maxTotalMinutes;
   const margin = windowInfo.safeMinutes - totalMinutes;
   const back = new Date(new Date(windowInfo.now).getTime() + totalMinutes * 60000);
   const aspects = speedHygiene(shop);
+  const rating = ratingOf(shop);
   return {
     id: shop.id,
     name: shop.name,
@@ -217,7 +265,7 @@ export function buildRestaurantView(shop, building, windowInfo, filters, when) {
     lng: shop.lng,
     image: shop.image,
     avgPrice: shop.avgPrice,
-    rating: ratingOf(shop),
+    rating,
     reviewCount: shop.reviews.length,
     speed: aspects.speed,
     hygiene: aspects.hygiene,
@@ -225,13 +273,17 @@ export function buildRestaurantView(shop, building, windowInfo, filters, when) {
     walkMinutes: walk,
     returnWalkMinutes: returnWalk,
     marginMinutes: margin,
-    eatMinutes: shop.eatMinutes,
+    prepMinutes: meal.prepMinutes,
+    eatMinutes: meal.eatMinutes,
+    quickestDish: meal.dish,
     serviceMinutes: shop.serviceMinutes,
     waitMinutes: crowd?.reliable ? crowd.waitMinutes : null,
     waitEstimateMinutes: wait,
     totalMinutes,
+    spareMinutes: margin,
     fits: fitsTime,
     safety: fitsTime ? (margin >= 12 ? "safe" : "tight") : "late",
+    reasons: reasonsFor({ spareMinutes: margin, fits: fitsTime, walk, shop, rating, crowd, maxPrice: filters.maxPrice }),
     backBy: back.toISOString(),
     crowd,
     isDemo: Boolean(shop.isDemo),
@@ -240,6 +292,19 @@ export function buildRestaurantView(shop, building, windowInfo, filters, when) {
     best: false,
     mapsUrl: `https://www.google.com/maps/dir/?api=1&origin=${building.lat},${building.lng}&destination=${shop.lat},${shop.lng}`
   };
+}
+
+/**
+ * Thứ tự gắn nhãn "Gợi ý tốt nhất" (dùng chung cho cá nhân và nhóm): chỉ quán ăn bữa chính;
+ * quán "an toàn" (dư >= 12 phút) xếp theo điểm phù hợp, rồi mới đến quán sát giờ, quán dư nhiều hơn đứng trước.
+ */
+function rankForBest(views) {
+  return views
+    .filter((view) => !/tráng miệng|đồ uống/i.test(view.category))
+    .sort((a, b) =>
+      (a.safety === "safe" ? 0 : 1) - (b.safety === "safe" ? 0 : 1) ||
+      (a.safety === "safe" ? b.score - a.score : b.marginMinutes - a.marginMinutes) ||
+      a.walkMinutes - b.walkMinutes);
 }
 
 export function queryRestaurants(state, params, now = new Date()) {
@@ -272,7 +337,7 @@ export function queryRestaurants(state, params, now = new Date()) {
     }
     views.push(view);
   }
-  const ranked = [...views].sort((a, b) => b.score - a.score || a.walkMinutes - b.walkMinutes);
+  const ranked = rankForBest(views);
   ranked.slice(0, 3).forEach((view) => {
     view.best = true;
     view.recommendationReason = `Cách ${view.distanceMeters}m, trong ngân sách, dự kiến dư ${view.marginMinutes} phút`;
@@ -312,7 +377,8 @@ export function publicShop(shop, building, windowInfo, when, returnBuilding = bu
     maxPrice: Math.max(shop.avgPrice, 1)
   });
   const reviews = [...shop.reviews].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  return { ...view, menu: shop.menu, reviews };
+  const source = shop.source || SOURCE_BY_ID.get(shop.id) || null;
+  return { ...view, menu: shop.menu, reviews, sourceNote: source ? SOURCE_NOTES[source] : null };
 }
 
 const SECURITY_HEADERS = {
@@ -424,11 +490,11 @@ function groupCandidates(state, group, now = new Date()) {
     const marginMinutes = Math.min(...views.map(item => item.marginMinutes));
     const distanceMeters = Math.max(...views.map(item => item.distanceMeters));
     const totalMinutes = Math.max(...views.map(item => item.totalMinutes));
-    return { ...shop, best: false, marginMinutes, distanceMeters, totalMinutes,
+    return { ...shop, best: false, marginMinutes, spareMinutes: marginMinutes, safety: marginMinutes >= 12 ? "safe" : "tight", distanceMeters, totalMinutes,
       score: views.reduce((sum, item) => sum + item.score, 0) / views.length,
       recommendationReason: `Phù hợp ${members.length} thành viên đã khai báo, dư ít nhất ${marginMinutes} phút` };
   }).sort((a,b) => b.score-a.score || a.distanceMeters-b.distanceMeters);
-  candidates.slice(0,3).forEach(shop => { shop.best = true; });
+  rankForBest(candidates).slice(0,3).forEach(shop => { shop.best = true; });
   return candidates;
 }
 
@@ -509,6 +575,7 @@ function serveStatic(req, res, url) {
 export function createRequestHandler(state = loadStore(), options = {}) {
   const storePath = options.persist === false ? null : STORE_PATH;
   const persistence = options.persistence || null;
+  state.restaurants = visibleRestaurants(state.restaurants);
   validateSeed(state.restaurants);
   if (!Array.isArray(state.users)) state.users = [];
   if (!Array.isArray(state.sessions)) state.sessions = [];
@@ -955,6 +1022,10 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         const host = { id: idOf("mb"), name: hostName, userId: user?.id || null,
           ...(body.preferences ? { preferences: groupPreferences(body.preferences, body.buildingId) } : {}) };
         if (!user) host.guestToken = crypto.randomBytes(24).toString("hex");
+        const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
+        const lunchStart = timeRe.test(String(body.lunchStart)) ? String(body.lunchStart) : "11:30";
+        const lunchEnd = timeRe.test(String(body.lunchEnd)) ? String(body.lunchEnd) : "13:00";
+        if (!body.lunchStartAt && lunchEnd <= lunchStart) return send(res, 400, { error: "Giờ kết thúc ăn trưa phải sau giờ bắt đầu." });
         const lunchStartAt = body.lunchStartAt ? Date.parse(body.lunchStartAt) : null;
         const lunchEndAt = body.lunchEndAt ? Date.parse(body.lunchEndAt) : null;
         const voteDeadline = body.voteDeadline ? Date.parse(body.voteDeadline) : null;
@@ -966,8 +1037,8 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         const group = {
           code: idOf("nhom").slice(-6),
           name,
-          lunchStart: String(body.lunchStart || "11:30"),
-          lunchEnd: String(body.lunchEnd || "13:00"),
+          lunchStart,
+          lunchEnd,
           lunchStartAt: lunchStartAt ? new Date(lunchStartAt).toISOString() : null,
           lunchEndAt: lunchEndAt ? new Date(lunchEndAt).toISOString() : null,
           voteDeadline: voteDeadline ? new Date(voteDeadline).toISOString() : null,
@@ -997,6 +1068,7 @@ export function createRequestHandler(state = loadStore(), options = {}) {
       }
       const joinMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/join$/);
       if (joinMatch && req.method === "POST") {
+        // Người được mời chỉ cần nhập tên hiển thị, không bắt buộc đăng nhập.
         const { user: currentUser } = await getCurrentUser(req);
         const group = await findGroup(joinMatch[1]);
         if (!group) return notFound(res);

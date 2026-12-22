@@ -9,7 +9,7 @@ await new Promise(resolve => server.listen(0, resolve));
 const base = "http://127.0.0.1:" + server.address().port;
 const targets = [
   "#landing-tab-register", "#landing-cta-explore", ".class-pick", ".countdown-chip",
-  "#open-filters", "#price", "#list .card .card-badges", "#list [data-detail]",
+  "#open-filters", "#price", "#list .card .card-verdict", "#list [data-detail]",
   "#detail .menu-item", "#detail-review-count", "#list [data-status]",
   "#nav-group-desktop, #nav-group-mobile", "#create-group-form button[type=submit]",
   "#join-code-form button", "#copy-invite", "#share-preferences", "#deadline-input",
