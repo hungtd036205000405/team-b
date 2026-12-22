@@ -31,6 +31,7 @@ function cloneSeed() {
 function loadStore() {
   const restaurants = cloneSeed();
   let groups = [];
+  let users = [], sessions = [], resetTokens = [];
   if (fs.existsSync(STORE_PATH)) {
     try {
       const saved = JSON.parse(fs.readFileSync(STORE_PATH, "utf8"));
@@ -39,18 +40,25 @@ function loadStore() {
         if (Array.isArray(extra[shop.id])) shop.reviews = extra[shop.id];
       }
       if (Array.isArray(saved.groups)) groups = saved.groups;
+      users = saved.users || [];
+      sessions = saved.sessions || [];
+      resetTokens = saved.resetTokens || [];
+      for (const shop of restaurants) shop.statusUpdates = saved.statusUpdates?.[shop.id] || [];
     } catch {
       groups = [];
     }
   }
-  return { restaurants, groups };
+  return { restaurants, groups, users, sessions, resetTokens };
 }
 
 function persist(state, storePath = STORE_PATH) {
   if (!storePath) return;
   const reviews = {};
   for (const shop of state.restaurants) reviews[shop.id] = shop.reviews;
-  fs.writeFileSync(storePath, JSON.stringify({ reviews, groups: state.groups }, null, 2));
+  const statusUpdates = Object.fromEntries(state.restaurants.map(shop => [shop.id, shop.statusUpdates || []]));
+  const temporary = storePath + ".tmp";
+  fs.writeFileSync(temporary, JSON.stringify({ reviews, statusUpdates, groups: state.groups, users: state.users, sessions: state.sessions, resetTokens: state.resetTokens }, null, 2));
+  fs.renameSync(temporary, storePath);
 }
 
 function validateSeed(list) {
@@ -96,12 +104,13 @@ export function crowdAt(shop, when) {
   const latest = Array.isArray(shop.statusUpdates) ? shop.statusUpdates[0] : null;
   if (latest && latest.createdAt) {
     const ageMs = date.getTime() - Date.parse(latest.createdAt);
-    if (ageMs >= -60000 && ageMs <= 12 * 60 * 60 * 1000) {
+    if (ageMs >= -60000 && ageMs <= 60 * 60 * 1000) {
       return {
         level: latest.crowdLevel,
         waitMinutes: Number(latest.waitMinutes || 0),
         reliable: true,
         isLive: true,
+        source: "Báo cáo cộng đồng",
         updatedBy: latest.userName,
         note: latest.note || "",
         updatedAt: latest.createdAt
@@ -109,7 +118,17 @@ export function crowdAt(shop, when) {
     }
   }
   if (!shop.crowdSource) return null;
-  const hour = date.getHours() + date.getMinutes() / 60;
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(date);
+  const hour = Number(parts.find(p => p.type === "hour").value) + Number(parts.find(p => p.type === "minute").value) / 60;
+  const profile = Array.isArray(shop.crowdProfile) && shop.crowdProfile.find(slot =>
+    Number.isFinite(slot.startHour) && Number.isFinite(slot.endHour) &&
+    hour >= slot.startHour && hour < slot.endHour &&
+    ["Ít", "Trung bình", "Đông", "Vắng", "Vừa", "Hết bàn"].includes(slot.level) &&
+    Number.isFinite(slot.waitMinutes) && slot.waitMinutes >= 0 && slot.waitMinutes <= 120);
+  if (profile && Number.isFinite(Date.parse(shop.crowdUpdatedAt))) {
+    return { level: profile.level, waitMinutes: profile.waitMinutes, reliable: true, isLive: false,
+      source: shop.crowdSource, updatedAt: shop.crowdUpdatedAt };
+  }
   let level;
   let waitMinutes;
   if (hour >= 11.5 && hour < 13) {
@@ -128,8 +147,10 @@ export function crowdAt(shop, when) {
   return {
     level,
     waitMinutes,
-    reliable: true,
-    updatedAt: date.toISOString()
+    reliable: false,
+    isLive: false,
+    source: shop.crowdSource === "counter" ? "Mô hình theo khung giờ (dữ liệu mẫu)" : shop.crowdSource,
+    updatedAt: shop.crowdUpdatedAt || null
   };
 }
 
@@ -180,8 +201,9 @@ export function buildRestaurantView(shop, building, windowInfo, filters, when) {
   const meters = Math.round(haversineMeters(building, shop));
   const walk = walkMinutes(meters);
   const crowd = crowdAt(shop, when);
-  const wait = crowd ? crowd.waitMinutes : 8;
-  const totalMinutes = walk + wait + shop.eatMinutes + walk;
+  const wait = crowd?.reliable ? crowd.waitMinutes : Math.max(8, shop.serviceMinutes);
+  const returnWalk = walkMinutes(Math.round(haversineMeters(filters.returnBuilding || building, shop)));
+  const totalMinutes = walk + wait + shop.eatMinutes + returnWalk;
   const fitsTime = windowInfo.safeMinutes > 0 && totalMinutes <= windowInfo.safeMinutes && totalMinutes <= filters.maxTotalMinutes;
   const margin = windowInfo.safeMinutes - totalMinutes;
   const back = new Date(new Date(windowInfo.now).getTime() + totalMinutes * 60000);
@@ -201,15 +223,18 @@ export function buildRestaurantView(shop, building, windowInfo, filters, when) {
     hygiene: aspects.hygiene,
     distanceMeters: meters,
     walkMinutes: walk,
+    returnWalkMinutes: returnWalk,
+    marginMinutes: margin,
     eatMinutes: shop.eatMinutes,
     serviceMinutes: shop.serviceMinutes,
-    waitMinutes: crowd ? crowd.waitMinutes : null,
+    waitMinutes: crowd?.reliable ? crowd.waitMinutes : null,
     waitEstimateMinutes: wait,
     totalMinutes,
     fits: fitsTime,
     safety: fitsTime ? (margin >= 12 ? "safe" : "tight") : "late",
     backBy: back.toISOString(),
     crowd,
+    isDemo: Boolean(shop.isDemo),
     statusUpdates: (shop.statusUpdates || []).slice(0, 5),
     score: 0,
     best: false,
@@ -221,6 +246,7 @@ export function queryRestaurants(state, params, now = new Date()) {
   const building = BUILDINGS.find((item) => item.id === params.building) || BUILDINGS[0];
   const windowInfo = safeWindow(params.nextClassAt, now);
   const filters = {
+    returnBuilding: BUILDINGS.find(item => item.id === params.returnBuilding) || building,
     maxDistanceM: numberOr(params.maxDistanceM, 2000),
     maxPrice: numberOr(params.maxPrice, 120000),
     minRating: numberOr(params.minRating, 0),
@@ -249,12 +275,14 @@ export function queryRestaurants(state, params, now = new Date()) {
   const ranked = [...views].sort((a, b) => b.score - a.score || a.walkMinutes - b.walkMinutes);
   ranked.slice(0, 3).forEach((view) => {
     view.best = true;
+    view.recommendationReason = `Cách ${view.distanceMeters}m, trong ngân sách, dự kiến dư ${view.marginMinutes} phút`;
   });
   const sort = params.sort || "score";
   views.sort((a, b) => compareSort(a, b, sort));
   return {
     building,
     safe: { ...windowInfo, building },
+    window: { ...windowInfo, building },
     filters,
     excludedByTime,
     excludedByFilter,
@@ -274,8 +302,8 @@ function numberOr(value, fallback) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-export function publicShop(shop, building, windowInfo, when) {
-  const filters = { maxDistanceM: 99999, maxPrice: 99999999, minRating: 0, maxTotalMinutes: 9999 };
+export function publicShop(shop, building, windowInfo, when, returnBuilding = building) {
+  const filters = { returnBuilding, maxDistanceM: 99999, maxPrice: 99999999, minRating: 0, maxTotalMinutes: 9999 };
   const view = buildRestaurantView(shop, building, windowInfo, filters, when);
   view.score = scoreOf({
     walk: view.walkMinutes,
@@ -300,14 +328,14 @@ function readBody(req) {
     let totalBytes = 0;
     req.on("data", (chunk) => {
       totalBytes += chunk.length;
-      if (totalBytes > 65536) {
-        req.destroy();
+      if (totalBytes > 400000) {
         reject(Object.assign(new Error("Dữ liệu gửi lên quá lớn."), { status: 413 }));
         return;
       }
-      chunks.push(chunk);
+      if (totalBytes <= 400000) chunks.push(chunk);
     });
     req.on("end", () => {
+      if (totalBytes > 400000) return;
       if (!chunks.length) return resolve({});
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
@@ -335,7 +363,7 @@ function notFound(res) {
 }
 
 function idOf(prefix) {
-  return `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
+  return `${prefix}-${crypto.randomBytes(6).toString("hex")}`;
 }
 
 export function tallyVotes(group, restaurantSource, building) {
@@ -347,8 +375,9 @@ export function tallyVotes(group, restaurantSource, building) {
   }
   const rows = [...counts.entries()].map(([restaurantId, votes]) => {
     const shop = restaurantSource.find((item) => item.id === restaurantId);
-    const distanceMeters = shop ? Math.round(haversineMeters(building, shop)) : 99999;
-    const walk = shop ? walkMinutes(distanceMeters) : 999;
+    const origins = group.members.map(member => BUILDINGS.find(b => b.id === member.preferences?.building)).filter(Boolean);
+    if (!origins.length) origins.push(building);
+    const walk = shop ? Math.max(...origins.map(origin => walkMinutes(haversineMeters(origin, shop)))) : 999;
     return {
       restaurantId,
       name: shop?.name || restaurantId,
@@ -366,6 +395,48 @@ export function pickWinner(group, restaurantSource, building) {
   return rows[0] || null;
 }
 
+function groupPreferences(body, fallbackBuilding) {
+  const building = BUILDINGS.find(b => b.id === body.building) || BUILDINGS.find(b => b.id === fallbackBuilding) || BUILDINGS[0];
+  return {
+    building: building.id,
+    returnBuilding: BUILDINGS.find(b => b.id === body.returnBuilding)?.id || building.id,
+    nextClassAt: Number.isFinite(Date.parse(body.nextClassAt)) ? new Date(body.nextClassAt).toISOString() : null,
+    maxPrice: Math.max(15000, Math.min(120000, numberOr(body.maxPrice, 120000))),
+    maxDistanceM: Math.max(150, Math.min(5000, numberOr(body.maxDistanceM, 2000))),
+    minRating: Math.max(0, Math.min(5, numberOr(body.minRating, 0))),
+    maxTotalMinutes: Math.max(20, Math.min(180, numberOr(body.maxTotalMinutes, 180)))
+  };
+}
+
+function groupCandidates(state, group, now = new Date()) {
+  const members = group.members.filter(member => member.preferences);
+  if (!members.length) return [];
+  const end = group.lunchEndAt && new Date(group.lunchEndAt);
+  const start = group.lunchStartAt ? new Date(Math.max(+now, Date.parse(group.lunchStartAt))) : now;
+  const lists = members.map(member => {
+    const prefs = member.preferences;
+    const next = prefs.nextClassAt && new Date(prefs.nextClassAt);
+    const deadline = next && end ? new Date(Math.min(+next, +end)) : next || end || new Date(+now + 180 * 60000);
+    return queryRestaurants(state, { ...prefs, nextClassAt: deadline.toISOString() }, start).restaurants;
+  });
+  const candidates = lists[0].filter(shop => lists.every(list => list.some(item => item.id === shop.id))).map(shop => {
+    const views = lists.map(list => list.find(item => item.id === shop.id));
+    const marginMinutes = Math.min(...views.map(item => item.marginMinutes));
+    const distanceMeters = Math.max(...views.map(item => item.distanceMeters));
+    const totalMinutes = Math.max(...views.map(item => item.totalMinutes));
+    return { ...shop, best: false, marginMinutes, distanceMeters, totalMinutes,
+      score: views.reduce((sum, item) => sum + item.score, 0) / views.length,
+      recommendationReason: `Phù hợp ${members.length} thành viên đã khai báo, dư ít nhất ${marginMinutes} phút` };
+  }).sort((a,b) => b.score-a.score || a.distanceMeters-b.distanceMeters);
+  candidates.slice(0,3).forEach(shop => { shop.best = true; });
+  return candidates;
+}
+
+function publicMember(member) {
+  const { guestToken, ...safe } = member;
+  return safe;
+}
+
 function groupPayload(state, group) {
   const building = BUILDINGS.find((item) => item.id === group.buildingId) || BUILDINGS[0];
   const tally = tallyVotes(group, state.restaurants, building);
@@ -380,7 +451,12 @@ function groupPayload(state, group) {
     buildingId: group.buildingId,
     hostId: group.hostId,
     status: group.status,
-    members: group.members,
+    members: group.members.map(publicMember),
+    voteDeadline: group.voteDeadline || null,
+    votingClosed: Boolean(group.voteDeadline && Date.parse(group.voteDeadline) <= Date.now()),
+    lunchStartAt: group.lunchStartAt || null,
+    lunchEndAt: group.lunchEndAt || null,
+    recommendations: groupCandidates(state, group),
     votes: group.votes,
     tally,
     winner: winner
@@ -439,6 +515,18 @@ export function createRequestHandler(state = loadStore(), options = {}) {
   if (!Array.isArray(state.resetTokens)) state.resetTokens = [];
   const enforceAuth = Boolean(options.enforceAuth);
   const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+  const sendResetEmail = options.sendResetEmail || (process.env.SMTP_URL && process.env.MAIL_FROM && process.env.APP_URL
+    ? async (email, token) => {
+      const { default: nodemailer } = await import("nodemailer");
+      const link = new URL("/", process.env.APP_URL);
+      link.searchParams.set("reset", token);
+      await nodemailer.createTransport(process.env.SMTP_URL).sendMail({
+        from: process.env.MAIL_FROM, to: email,
+        subject: "Khôi phục mật khẩu Kịp giờ ăn trưa",
+        text: `Mở liên kết để đổi mật khẩu trong 15 phút: ${link.href}`
+      });
+    }
+    : null);
 
   function buildSessionCookie(req, token, maxAgeSeconds) {
     const isHttps = req.headers["x-forwarded-proto"] === "https" || Boolean(process.env.VERCEL);
@@ -513,12 +601,19 @@ export function createRequestHandler(state = loadStore(), options = {}) {
   }
 
   function sendWithCookie(res, status, data, cookieValue) {
+    if (!persistence && status < 400) persist(state, storePath);
     const headers = { ...SECURITY_HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" };
     if (cookieValue !== undefined) headers["Set-Cookie"] = cookieValue;
     res.writeHead(status, headers);
     res.end(JSON.stringify(data));
   }
 
+  function memberFor(group, user, body) {
+    if (user) return group.members.find(member => member.userId === user.id);
+    if (body.guestToken) return group.members.find(member => !member.userId && member.guestToken === body.guestToken);
+    if (!enforceAuth) return group.members.find(member => !member.userId && member.id === body.memberId);
+    return null;
+  }
   async function saveReview(restaurantId, review) {
     if (persistence) return persistence.saveReview(restaurantId, review);
     persist(state, storePath);
@@ -539,7 +634,7 @@ export function createRequestHandler(state = loadStore(), options = {}) {
     }
     return state.groups.find((item) => item.code === code) || null;
   }
-  return async (req, res) => {
+  const handle = async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
     try {
       if (url.pathname === "/api/health") return send(res, 200, { ok: true, supabase: hasSupabaseConfig(), timestamp: new Date().toISOString() });
@@ -662,7 +757,7 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         const { user } = await getCurrentUser(req);
         if (!user) return send(res, 401, { error: "Vui lòng đăng nhập." });
         const body = await readBody(req);
-        const displayName = String(body.displayName || "").trim();
+        const displayName = String(body.displayName || "").trim().slice(0, 40);
         const avatarColor = String(body.avatarColor || user.avatarColor || "#059669").trim();
         if (displayName.length < 2 || displayName.length > 40) {
           return send(res, 400, { error: "Tên hiển thị từ 2 đến 40 ký tự." });
@@ -678,11 +773,14 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         if (persistence?.updateUserProfile) {
           try { await persistence.updateUserProfile(user.id, { display_name: displayName, avatar_color: avatarColor }); } catch {}
         }
+        if (!persistence) persist(state, storePath);
         return send(res, 200, {
           user: { ...user, displayName, avatarColor }
         });
       }
       if (url.pathname === "/api/auth/forgot-password" && req.method === "POST") {
+        if (!sendResetEmail) return send(res, 503, { error: "Dịch vụ email khôi phục chưa được cấu hình." });
+        if (!checkRateLimit(req)) return send(res, 429, { error: "Vui lòng thử lại sau 1 phút." });
         const body = await readBody(req);
         const email = String(body.email || "").trim().toLowerCase();
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -695,17 +793,20 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         if (user) {
           const resetToken = crypto.randomBytes(24).toString("hex");
           const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
-          state.resetTokens.push({ token: resetToken, user_id: user.id, expires_at: expiresAt, used_at: null });
-          if (persistence?.createPasswordResetToken) {
-            try { await persistence.createPasswordResetToken({ token: resetToken, user_id: user.id, expires_at: expiresAt }); } catch {}
-          }
+          const record = { token: resetToken, user_id: user.id, expires_at: expiresAt, used_at: null };
+          if (persistence?.createPasswordResetToken) await persistence.createPasswordResetToken(record);
+          state.resetTokens.push(record);
+          if (!persistence) persist(state, storePath);
+          await sendResetEmail(email, resetToken);
         }
+        if (!persistence) persist(state, storePath);
         return send(res, 200, {
           ok: true,
           message: "Nếu email tồn tại trong hệ thống, hướng dẫn khôi phục mật khẩu đã được gửi."
         });
       }
       if (url.pathname === "/api/auth/reset-password" && req.method === "POST") {
+        if (!checkRateLimit(req)) return send(res, 429, { error: "Vui lòng thử lại sau 1 phút." });
         const body = await readBody(req);
         const token = String(body.token || "").trim();
         const newPassword = String(body.newPassword || "");
@@ -726,17 +827,12 @@ export function createRequestHandler(state = loadStore(), options = {}) {
           localUser.salt = salt;
           localUser.password_hash = passwordHash;
         }
-        if (persistence?.updateUserPassword) {
-          try { await persistence.updateUserPassword(record.user_id, passwordHash, salt); } catch {}
-        }
+        if (persistence?.updateUserPassword) await persistence.updateUserPassword(record.user_id, passwordHash, salt);
         record.used_at = new Date().toISOString();
-        if (persistence?.markResetTokenUsed) {
-          try { await persistence.markResetTokenUsed(token); } catch {}
-        }
+        if (persistence?.markResetTokenUsed) await persistence.markResetTokenUsed(token);
         state.sessions = state.sessions.filter((s) => s.user_id !== record.user_id);
-        if (persistence?.deleteUserSessions) {
-          try { await persistence.deleteUserSessions(record.user_id); } catch {}
-        }
+        if (persistence?.deleteUserSessions) await persistence.deleteUserSessions(record.user_id);
+        if (!persistence) persist(state, storePath);
         return send(res, 200, { ok: true, message: "Đổi mật khẩu thành công. Vui lòng đăng nhập lại." });
       }
       const statusMatch = url.pathname.match(/^\/api\/restaurants\/([^/]+)\/status$/);
@@ -764,11 +860,10 @@ export function createRequestHandler(state = loadStore(), options = {}) {
           note,
           createdAt: new Date().toISOString()
         };
+        if (persistence?.saveStatusUpdate) await persistence.saveStatusUpdate(shop.id, update);
         if (!Array.isArray(shop.statusUpdates)) shop.statusUpdates = [];
         shop.statusUpdates.unshift(update);
-        if (persistence?.saveStatusUpdate) {
-          try { await persistence.saveStatusUpdate(shop.id, update); } catch {}
-        }
+        if (!persistence) persist(state, storePath);
         return send(res, 201, { update });
       }
       if (url.pathname === "/api/buildings" && req.method === "GET") return send(res, 200, { buildings: BUILDINGS });
@@ -804,7 +899,7 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         const now = url.searchParams.get("now") ? new Date(url.searchParams.get("now")) : new Date();
         const windowInfo = safeWindow(url.searchParams.get("nextClassAt"), now);
         const when = url.searchParams.get("at") ? new Date(url.searchParams.get("at")) : now;
-        return send(res, 200, { building, safe: windowInfo, restaurant: publicShop(shop, building, windowInfo, when) });
+        return send(res, 200, { building, safe: windowInfo, restaurant: publicShop(shop, building, windowInfo, when, BUILDINGS.find(b => b.id === url.searchParams.get("returnBuilding")) || building) });
       }
       const reviewMatch = url.pathname.match(/^\/api\/restaurants\/([^/]+)\/reviews$/);
       if (reviewMatch && req.method === "POST") {
@@ -822,8 +917,21 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         for (const value of [stars, speed, hygiene]) {
           if (!Number.isInteger(value) || value < 1 || value > 5) return send(res, 400, { error: "Điểm phải từ 1 đến 5." });
         }
+        const photo = body.photo || null;
+        if (photo && (typeof photo !== "string" || photo.length > 350000 ||
+          !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(photo))) {
+          return send(res, 400, { error: "Ảnh phải là JPEG, PNG hoặc WebP, tối đa 250 KB." });
+        }
+        if (photo) {
+          const bytes = Buffer.from(photo.split(",")[1], "base64");
+          const valid = photo.startsWith("data:image/jpeg") ? bytes[0] === 255 && bytes[1] === 216 :
+            photo.startsWith("data:image/png") ? bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) :
+            bytes.subarray(0, 4).toString() === "RIFF" && bytes.subarray(8, 12).toString() === "WEBP";
+          if (!valid || bytes.length > 250000) return send(res, 400, { error: "Ảnh không hợp lệ hoặc quá lớn." });
+        }
         const review = {
           id: idOf("rv"),
+          photo,
           userId: user?.id || null,
           author,
           stars,
@@ -832,8 +940,9 @@ export function createRequestHandler(state = loadStore(), options = {}) {
           text,
           createdAt: new Date().toISOString()
         };
+        if (persistence) await saveReview(shop.id, review);
         shop.reviews.push(review);
-        await saveReview(shop.id, review);
+        if (!persistence) await saveReview(shop.id, review);
         return send(res, 201, { review });
       }
       if (url.pathname === "/api/groups" && req.method === "POST") {
@@ -843,12 +952,25 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         const name = String(body.name || "").trim();
         const hostName = user ? user.displayName : String(body.hostName || "").trim();
         if (name.length < 2 || hostName.length < 2) return send(res, 400, { error: "Cần tên nhóm và tên hiển thị." });
-        const host = { id: idOf("mb"), name: hostName, userId: user?.id || null };
+        const host = { id: idOf("mb"), name: hostName, userId: user?.id || null,
+          ...(body.preferences ? { preferences: groupPreferences(body.preferences, body.buildingId) } : {}) };
+        if (!user) host.guestToken = crypto.randomBytes(24).toString("hex");
+        const lunchStartAt = body.lunchStartAt ? Date.parse(body.lunchStartAt) : null;
+        const lunchEndAt = body.lunchEndAt ? Date.parse(body.lunchEndAt) : null;
+        const voteDeadline = body.voteDeadline ? Date.parse(body.voteDeadline) : null;
+        if ((body.lunchStartAt && (!Number.isFinite(lunchStartAt) || (lunchEndAt && lunchStartAt >= lunchEndAt))) ||
+            (body.lunchEndAt && (!Number.isFinite(lunchEndAt) || lunchEndAt <= Date.now())) ||
+            (body.voteDeadline && (!Number.isFinite(voteDeadline) || voteDeadline <= Date.now() || (lunchEndAt && voteDeadline > lunchEndAt)))) {
+          return send(res, 400, { error: "Thời hạn phải trong tương lai và trước giờ kết thúc ăn." });
+        }
         const group = {
           code: idOf("nhom").slice(-6),
           name,
           lunchStart: String(body.lunchStart || "11:30"),
           lunchEnd: String(body.lunchEnd || "13:00"),
+          lunchStartAt: lunchStartAt ? new Date(lunchStartAt).toISOString() : null,
+          lunchEndAt: lunchEndAt ? new Date(lunchEndAt).toISOString() : null,
+          voteDeadline: voteDeadline ? new Date(voteDeadline).toISOString() : null,
           buildingId: BUILDINGS.some((item) => item.id === body.buildingId) ? body.buildingId : "D9",
           hostId: host.id,
           status: "open",
@@ -876,18 +998,20 @@ export function createRequestHandler(state = loadStore(), options = {}) {
       const joinMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/join$/);
       if (joinMatch && req.method === "POST") {
         const { user: currentUser } = await getCurrentUser(req);
-        if (enforceAuth && !currentUser) return send(res, 401, { error: "Vui lòng đăng nhập để tham gia nhóm." });
         const group = await findGroup(joinMatch[1]);
         if (!group) return notFound(res);
         const body = await readBody(req);
-        const displayName = currentUser ? currentUser.displayName : String(body.displayName || "").trim();
+        const displayName = currentUser ? currentUser.displayName : String(body.displayName || "").trim().slice(0, 40);
         if (displayName.length < 2) return send(res, 400, { error: "Nhập tên hiển thị để vào phòng." });
-        let member = currentUser ? group.members.find((m) => m.userId === currentUser.id) : null;
+        let member = memberFor(group, currentUser, body);
+        if (!member && group.status === "confirmed") return send(res, 409, { error: "Nhóm đã chốt quán." });
         if (!member) {
           member = { id: idOf("mb"), name: displayName, userId: currentUser?.id || null };
+          if (!currentUser) member.guestToken = crypto.randomBytes(24).toString("hex");
           group.members.push(member);
-          await saveGroup(group);
         }
+        if (body.preferences) member.preferences = groupPreferences(body.preferences, group.buildingId);
+        await saveGroup(group);
         const payload = groupPayload(state, group);
         publish(group.code, payload);
         return send(res, 201, { ...payload, member });
@@ -895,22 +1019,27 @@ export function createRequestHandler(state = loadStore(), options = {}) {
       const voteMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/votes$/);
       if (voteMatch && req.method === "POST") {
         const { user: currentUser } = await getCurrentUser(req);
-        if (enforceAuth && !currentUser) return send(res, 401, { error: "Vui lòng đăng nhập để bình chọn." });
         const group = await findGroup(voteMatch[1]);
         if (!group) return notFound(res);
         if (group.status === "confirmed") return send(res, 409, { error: "Nhóm đã chốt quán." });
         const body = await readBody(req);
-        const member = currentUser
-          ? group.members.find((m) => m.userId === currentUser.id)
-          : group.members.find((m) => m.id === String(body.memberId || ""));
+        const member = memberFor(group, currentUser, body);
         if (!member) return send(res, 403, { error: "Bạn chưa ở trong phòng." });
+        if (group.voteDeadline && Date.parse(group.voteDeadline) <= Date.now()) return send(res, 409, { error: "Đã hết hạn bình chọn." });
+        if (!Array.isArray(body.restaurantIds)) return send(res, 400, { error: "Danh sách bình chọn không hợp lệ." });
         const memberId = member.id;
         const restaurantIds = [...new Set((body.restaurantIds || []).map(String))].filter((id) =>
           state.restaurants.some((shop) => shop.id === id)
         );
+        if (restaurantIds.length !== new Set(body.restaurantIds.map(String)).size) return send(res, 400, { error: "Quán không hợp lệ." });
+        if (group.members.some(m => m.preferences)) {
+          const candidates = new Set(groupCandidates(state, group).map(shop => shop.id));
+          const prior = new Set(group.votes.find(vote => vote.memberId === memberId)?.restaurantIds || []);
+          if (restaurantIds.some(id => !candidates.has(id) && !prior.has(id))) return send(res, 400, { error: "Quán không phù hợp điều kiện nhóm." });
+        }
         group.votes = group.votes.filter((vote) => vote.memberId !== memberId);
         if (restaurantIds.length > 0) {
-          group.votes.push({ memberId, restaurantIds: [restaurantIds[0]], at: new Date().toISOString() });
+          group.votes.push({ memberId, restaurantIds, at: new Date().toISOString() });
         }
         await saveGroup(group);
         const payload = groupPayload(state, group);
@@ -922,9 +1051,12 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         const group = await findGroup(confirmMatch[1]);
         if (!group) return notFound(res);
         const body = await readBody(req);
-        if (body.memberId !== group.hostId) return send(res, 403, { error: "Chỉ trưởng nhóm được chốt quán." });
+        const { user } = await getCurrentUser(req);
+        if (memberFor(group, user, body)?.id !== group.hostId) return send(res, 403, { error: "Chỉ trưởng nhóm được chốt quán." });
+        if (group.status === "confirmed") return send(res, 200, groupPayload(state, group));
         const building = BUILDINGS.find((item) => item.id === group.buildingId) || BUILDINGS[0];
-        const winner = pickWinner(group, state.restaurants, building);
+        const candidates = group.members.some(m => m.preferences) ? new Set(groupCandidates(state, group).map(shop => shop.id)) : null;
+        const winner = tallyVotes(group, state.restaurants, building).find(row => !candidates || candidates.has(row.restaurantId));
         if (!winner) return send(res, 400, { error: "Chưa có phiếu để chốt." });
         group.status = "confirmed";
         group.winnerId = winner.restaurantId;
@@ -948,11 +1080,49 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         req.on("close", () => streams.get(group.code)?.delete(res));
         return;
       }
+      const preferencesMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/preferences$/);
+      if (preferencesMatch && req.method === "PATCH") {
+        const group = await findGroup(preferencesMatch[1]);
+        if (!group) return notFound(res);
+        const { user } = await getCurrentUser(req);
+        const body = await readBody(req);
+        const member = memberFor(group, user, body);
+        if (!member) return send(res, 403, { error: "Bạn chưa ở trong phòng." });
+        if (group.status !== "open") return send(res, 409, { error: "Nhóm đã chốt quán." });
+        member.preferences = groupPreferences(body.preferences || {}, group.buildingId);
+        await saveGroup(group);
+        return send(res, 200, groupPayload(state, group));
+      }
+      const deadlineMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/deadline$/);
+      if (deadlineMatch && req.method === "PATCH") {
+        const group = await findGroup(deadlineMatch[1]);
+        if (!group) return notFound(res);
+        const { user } = await getCurrentUser(req);
+        const body = await readBody(req);
+        if (memberFor(group, user, body)?.id !== group.hostId) return send(res, 403, { error: "Chỉ trưởng nhóm được đặt hạn." });
+        if (group.status !== "open") return send(res, 409, { error: "Nhóm đã chốt quán." });
+        const deadline = Date.parse(body.voteDeadline);
+        if (!Number.isFinite(deadline) || deadline <= Date.now() || (group.lunchEndAt && deadline > Date.parse(group.lunchEndAt))) return send(res, 400, { error: "Hạn bình chọn không hợp lệ." });
+        group.voteDeadline = new Date(deadline).toISOString();
+        await saveGroup(group);
+        return send(res, 200, groupPayload(state, group));
+      }
       if (url.pathname.startsWith("/api/")) return notFound(res);
       return serveStatic(req, res, url);
     } catch (error) {
       send(res, error.status || 500, { error: error.message || "Lỗi máy chủ" });
     }
+  };
+  const groupWrites = new Map();
+  return async (req, res) => {
+    const pathname = new URL(req.url, "http://localhost").pathname;
+    const match = pathname.match(/^\/api\/groups\/([^/]+)\/(join|votes|confirm|preferences|deadline)$/);
+    if (!match || !["POST", "PATCH"].includes(req.method)) return handle(req, res);
+    const key = match[1];
+    const previous = groupWrites.get(key) || Promise.resolve();
+    const pending = previous.catch(() => {}).then(() => handle(req, res));
+    groupWrites.set(key, pending);
+    try { await pending; } finally { if (groupWrites.get(key) === pending) groupWrites.delete(key); }
   };
 }
 
@@ -995,7 +1165,7 @@ if (isDirectRun) {
       state = loadStore();
       console.warn("Chưa cấu hình Supabase; đang chạy bằng dữ liệu local. Xem .env.example để kết nối project.");
     }
-    const server = createServer(state, { persistence, enforceAuth: hasSupabaseConfig() });
+    const server = createServer(state, { persistence, enforceAuth: true });
     server.listen(PORT, () => console.log(`HUST lunch Team B: http://localhost:${PORT}`));
   })().catch((error) => {
     console.error(`Không khởi động được Supabase: ${error.message}`);

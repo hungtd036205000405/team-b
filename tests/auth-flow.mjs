@@ -2,7 +2,8 @@ import { createServer } from "../server.js";
 import { restaurants } from "../data/restaurants.js";
 
 const state = { restaurants: structuredClone(restaurants), groups: [], users: [], sessions: [], resetTokens: [] };
-const server = createServer(state, { persist: false, enforceAuth: true });
+let sentReset = null;
+const server = createServer(state, { persist: false, enforceAuth: true, sendResetEmail: async (email, token) => { sentReset = { email, token }; } });
 await new Promise((resolve) => server.listen(0, resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
 
@@ -88,7 +89,19 @@ try {
   const meAfterOut = await req("/api/auth/me", { cookie: loginCookie });
   assert(meAfterOut.data.user === null, "Session phải bị thu hồi sau khi đăng xuất");
 
-  console.log("Auth & session flow ok");
+  const profile = await req("/api/auth/profile", { method: "PATCH", cookie, body: { displayName: "Minh mới", avatarColor: "#123456" } });
+  assert(profile.status === 200 && profile.data.user.displayName === "Minh mới", "Cập nhật hồ sơ");
+  const forgot = await req("/api/auth/forgot-password", { method: "POST", body: { email: "minh@hust.edu.vn" } });
+  assert(forgot.status === 200 && sentReset?.email === "minh@hust.edu.vn", "Gửi email qua transport");
+  const reset = await req("/api/auth/reset-password", { method: "POST", body: { token: sentReset.token, newPassword: "changed123" } });
+  assert(reset.status === 200, "Đổi mật khẩu");
+  const reuse = await req("/api/auth/reset-password", { method: "POST", body: { token: sentReset.token, newPassword: "changed456" } });
+  assert(reuse.status === 400, "Token chỉ dùng một lần");
+  const oldSession = await req("/api/auth/me", { cookie });
+  assert(oldSession.data.user === null, "Thu hồi phiên cũ");
+  const newLogin = await req("/api/auth/login", { method: "POST", body: { username: "minh_hust", password: "changed123" } });
+  assert(newLogin.status === 200, "Đăng nhập bằng mật khẩu mới");
+  console.log("Auth, session, profile & password reset flow ok");
 } finally {
   server.close();
 }

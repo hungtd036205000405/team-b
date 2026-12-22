@@ -7,6 +7,7 @@
 Cần Node.js 18 trở lên. Sao chép `.env.example` thành `.env`, điền cấu hình Supabase theo hướng dẫn bên dưới, sau đó chạy:
 
 ```bash
+npm install
 npm start
 ```
 
@@ -15,7 +16,7 @@ Mở `http://localhost:4173`. Nếu chưa có `.env`, app chạy bằng dữ li�
 ## Kết nối Supabase
 
 1. Tạo một project Supabase.
-2. Mở **SQL Editor**, chạy nội dung `supabase/schema.sql`.
+2. Mở **SQL Editor**, chạy lần lượt `supabase/schema.sql`, `supabase/migration_v2.sql`, `supabase/migration_v3.sql` và `supabase/migration_v4.sql`. Với project hiện có, chạy migration v4 để hỗ trợ ảnh đánh giá.
 3. Sao chép `.env.example` thành `.env`.
 4. Điền `SUPABASE_URL` và key server-side dạng `sb_secret_...` (hoặc legacy `service_role` JWT) vào `SUPABASE_SERVICE_ROLE_KEY` trong `.env`, lấy tại **Project Settings → API Keys**. Chỉ dùng key bí mật ở server; không đặt key này trong `public/` hoặc chia sẻ công khai.
 5. Chạy lại `npm start`. Khi khởi động, server thêm dữ liệu quán và review mẫu nếu chưa có, rồi tải restaurants, reviews và nhóm từ Supabase.
@@ -25,3 +26,15 @@ Các đánh giá mới được ghi vào `reviews`; trạng thái phòng nhóm �
 ## Dữ liệu và quyền truy cập
 
 Server Node gọi Supabase REST API bằng service role key từ `.env`. Các bảng bật RLS và không có policy truy cập công khai. Không commit `.env` hoặc chia sẻ service role key.
+
+## Phase 2 sau phỏng vấn lần 2
+
+- Gợi ý cá nhân và nhóm dùng thời gian còn dư sau dự phòng 8 phút; có thể chọn tòa học tiếp theo. Người tham gia nhóm cập nhật điều kiện riêng để tính danh sách chung.
+- Trưởng nhóm đặt hạn biểu quyết. Khi hết hạn, phòng khóa bỏ phiếu và hiển thị lời nhắc chốt quán khi trưởng nhóm đang mở phòng.
+- Thời gian lên món chỉ hiển thị khi dữ liệu có trường menu `prepMinutes` và nguồn `prepSource`. Ảnh thực đơn mẫu và số liệu độ đông ước tính cần được kiểm chứng bằng dữ liệu thực tế. Chỉ hiển thị dự báo có nguồn, thời điểm cập nhật và số liệu theo giờ trong `crowd_profile` (mỗi mục gồm `startHour`, `endHour`, `level`, `waitMinutes` theo giờ Việt Nam).
+- Ảnh đánh giá JPEG/PNG/WebP tối đa 250 KB.
+- Chạy kiểm thử API với `npm test`. Kiểm thử trình duyệt desktop và mobile: `npm install`, `npx playwright install chromium`, sau đó `npm run test:browser`. Có thể chỉ định trình duyệt đã cài bằng biến môi trường `BROWSER_EXECUTABLE`.
+
+Khôi phục mật khẩu qua email yêu cầu cấu hình `SMTP_URL`, `MAIL_FROM` và `APP_URL` trong `.env`. Khi thiếu cấu hình, API trả trạng thái 503 và giao diện thông báo rõ dịch vụ chưa sẵn sàng.
+
+Hướng dẫn tương tác tự mở lần đầu trên mỗi trình duyệt. Người dùng có thể quay lại, bỏ qua hoặc xem lại từ Cài đặt (Cá nhân) và nút dấu hỏi. Các màn hình phòng trong hướng dẫn sử dụng dữ liệu minh họa.

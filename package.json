@@ -4,6 +4,13 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "node tests/phase2-flow.mjs && node tests/auth-flow.mjs"
+    "test": "node tests/phase2-flow.mjs && node tests/auth-flow.mjs && node tests/mvp-improvements.mjs",
+    "test:browser": "node tests/browser-flow.mjs && node tests/tour-flow.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.62.1"
+  },
+  "dependencies": {
+    "nodemailer": "^10.6.10"
   }
 }

@@ -47,6 +47,8 @@ function fromRestaurantRow(row, reviews) {
     eatMinutes: Number(row.eat_minutes),
     serviceMinutes: Number(row.service_minutes),
     crowdSource: row.crowd_source,
+    crowdUpdatedAt: row.crowd_updated_at || null,
+    crowdProfile: row.crowd_profile || [],
     image: row.image,
     menu: row.menu || [],
     reviews: reviews.filter((review) => review.restaurant_id === row.id).map((review) => ({
@@ -56,6 +58,7 @@ function fromRestaurantRow(row, reviews) {
       speed: review.speed,
       hygiene: review.hygiene,
       text: review.text,
+      photo: review.photo || null,
       createdAt: review.created_at
     })),
     isDemo: row.is_demo
@@ -271,6 +274,7 @@ export async function connectSupabase(seedRestaurants, seedGroups = [], env = pr
         speed: review.speed,
         hygiene: review.hygiene,
         text: review.text,
+        photo: review.photo || null,
         createdAt: review.created_at
       }));
     },
@@ -286,6 +290,7 @@ export async function connectSupabase(seedRestaurants, seedGroups = [], env = pr
         created_at: review.createdAt
       };
       if (review.userId) body.user_id = review.userId;
+      if (review.photo) body.photo = review.photo;
       try {
         return await request("reviews", {
           method: "POST",

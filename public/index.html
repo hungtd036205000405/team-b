@@ -154,6 +154,7 @@
             <span>Nhà học</span>
             <select id="building"></select>
           </label>
+              <label class="field-compact"><span>Tòa học tiếp theo</span><select id="return-building"><option value="">Cùng tòa hiện tại</option></select></label>
           <label class="field-compact">
             <span>Giờ vào lớp</span>
             <input id="next-class" type="datetime-local" />
@@ -276,7 +277,22 @@
     <dialog id="status-modal" class="sheet-modal"></dialog>
     <dialog id="auth-modal" class="sheet-modal"></dialog>
     <dialog id="forgot-modal" class="sheet-modal"></dialog>
-    <dialog id="guide-modal" class="sheet-modal"></dialog>
+    <div id="guide-modal" class="tour-overlay" popover="manual" aria-label="Hướng dẫn sử dụng">
+      <div class="tour-frame" aria-hidden="true"></div>
+      <section class="tour-panel" role="dialog" aria-modal="true" aria-labelledby="tour-title" tabindex="-1">
+        <div class="tour-heading">
+          <span id="tour-progress" class="tour-progress"></span>
+          <button id="close-guide" class="icon-btn" type="button" aria-label="Bỏ qua hướng dẫn">×</button>
+        </div>
+        <h3 id="tour-title"></h3>
+        <p id="tour-description"></p>
+        <div class="tour-actions">
+          <button id="guide-prev-btn" class="btn-secondary" type="button">Quay lại</button>
+          <button id="guide-next-btn" class="btn-primary" type="button">Tiếp theo</button>
+          <button id="guide-done-btn" class="btn-primary" type="button" hidden>Bắt đầu</button>
+        </div>
+      </section>
+    </div>
     <dialog id="join" class="sheet-modal"></dialog>
     <dialog id="lightbox" class="lightbox">
       <button class="lightbox-close" type="button" aria-label="Đóng ảnh">

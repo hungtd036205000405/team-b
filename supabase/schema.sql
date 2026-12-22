@@ -12,6 +12,8 @@ create table if not exists public.restaurants (
   eat_minutes integer not null,
   service_minutes integer not null,
   crowd_source text,
+  crowd_updated_at timestamptz,
+  crowd_profile jsonb not null default '[]'::jsonb,
   image text not null,
   menu jsonb not null default '[]'::jsonb,
   is_demo boolean not null default false,
@@ -26,6 +28,7 @@ create table if not exists public.reviews (
   speed smallint not null check (speed between 1 and 5),
   hygiene smallint not null check (hygiene between 1 and 5),
   text text not null,
+  photo text,
   created_at timestamptz not null default now()
 );
 
