@@ -1,4 +1,5 @@
-const PERIODS = ["06:45", "07:35", "08:30", "09:20", "10:15", "11:05", "12:30", "13:20", "14:15", "15:05", "16:00", "16:50"];
+// Giờ bắt đầu tiết 1 đến tiết 12 theo khung giờ chuẩn của trường.
+const PERIODS = ["06:45", "07:30", "08:25", "09:20", "10:15", "11:00", "12:30", "13:15", "14:10", "15:05", "16:00", "16:45"];
 const FILTER_KEY = "team-b-filters";
 const CLASS_KEY = "team-b-class";
 const SESSION_KEY = "team-b-session";
@@ -42,19 +43,15 @@ const I18N = {
     nav_explore: "Tìm quán",
     nav_group: "Nhóm ăn",
     nav_account: "Cá nhân",
-    list_title: "Quán gợi ý quanh bạn",
     search_ph: "Tìm quán ăn, món ăn hoặc địa điểm...",
-    btn_filters: "Bộ lọc",
-    btn_suggest: "Gợi ý tiết"
+    btn_filters: "Bộ lọc"
   },
   en: {
     nav_explore: "Explore",
     nav_group: "Group Lunch",
     nav_account: "Profile",
-    list_title: "Recommended spots nearby",
     search_ph: "Search restaurants, dishes, or streets...",
-    btn_filters: "Filters",
-    btn_suggest: "Next gap"
+    btn_filters: "Filters"
   }
 };
 
@@ -64,7 +61,7 @@ const els = {
   building: $("#building"),
   returnBuilding: $("#return-building"),
   nextClass: $("#next-class"),
-  countdown: $("#countdown"),
+  classSlot: $("#class-slot"),
   bannerCopy: $("#banner-copy"),
   searchInput: $("#search-input"),
   distance: $("#distance"),
@@ -152,13 +149,14 @@ async function init() {
 
     state.buildings = buildingData.buildings || [];
     els.building.innerHTML = state.buildings.map((b) => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join("");
-    els.returnBuilding.innerHTML = '<option value="">Cùng tòa hiện tại</option>' + els.building.innerHTML;
+    els.returnBuilding.innerHTML = '<option value="">Cùng tòa</option>' + els.building.innerHTML;
     if (savedClass?.building) els.building.value = savedClass.building;
     if (savedClass?.returnBuilding) els.returnBuilding.value = savedClass.returnBuilding;
     const savedTime = savedClass?.nextClassAt ? Date.parse(savedClass.nextClassAt) : NaN;
     els.nextClass.value = Number.isFinite(savedTime) && savedTime > Date.now() + 35 * 60000
       ? savedClass.nextClassAt
-      : toLocalInput(suggestClass(new Date(), 1));
+      : toLocalInput(suggestClass(new Date()));
+    renderClassSlots();
 
     paintFilterLabels();
     bind();
@@ -394,13 +392,21 @@ function bind() {
       paintFilterLabels();
       savePreferences();
       refresh();
+      if ([els.building, els.returnBuilding, els.nextClass].includes(el)) shareSchedule();
     };
   });
 
-  $("#use-next-gap").onclick = () => {
-    els.nextClass.value = toLocalInput(suggestClass(new Date(), 1));
+  els.classSlot.onchange = () => {
+    if (els.classSlot.value === "custom") {
+      renderClassSlots(true);
+      els.nextClass.focus();
+      return;
+    }
+    els.nextClass.value = els.classSlot.value;
+    renderClassSlots();
     savePreferences();
     refresh();
+    shareSchedule();
   };
 
   $(".lightbox-close").onclick = () => els.lightbox.close();
@@ -431,6 +437,9 @@ function switchTab(tab, tourPreview = false) {
   $("#nav-explore-desktop").classList.toggle("active", tab === "explore");
   $("#nav-group-desktop").classList.toggle("active", tab === "group");
   $("#nav-account-desktop").classList.toggle("active", tab === "account");
+  els.authBtn.classList.toggle("active", tab === "account");
+  els.contextCard.hidden = tab === "account";
+  syncScheduleCard();
   $("#nav-explore-mobile").classList.toggle("active", tab === "explore");
   $("#nav-group-mobile").classList.toggle("active", tab === "group");
   $("#nav-account-mobile").classList.toggle("active", tab === "account");
@@ -438,7 +447,7 @@ function switchTab(tab, tourPreview = false) {
   if (tab === "explore" && !state.result) refresh().catch(() => {});
   if (tab === "group" && !tourPreview) {
     if (state.session.code) syncGroupRoom();
-    state.groupGuideCollapsed = isPresentMode();
+    state.groupGuideCollapsed = isPresentMode() || Boolean(state.session.group);
     renderGroupPanel();
   }
   if (tab === "account") renderAccountPanel();
@@ -449,6 +458,8 @@ function renderIcons() {
 }
 
 function renderAuthUI() {
+  // Đã đăng nhập thì bấm vào tên mình để mở trang cá nhân, không cần thêm một nút trùng.
+  $("#nav-account-desktop").hidden = Boolean(state.user);
   if (state.user) {
     els.userAvatar.textContent = state.user.displayName.slice(0, 1).toUpperCase();
     els.userAvatar.style.background = state.user.avatarColor || "#059669";
@@ -495,11 +506,15 @@ function updateCountdown() {
   const m = Math.floor((diffSec % 3600) / 60);
   const s = diffSec % 60;
   const clock = h > 0 ? `${h}h${String(m).padStart(2, "0")}p` : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-  if (els.countdown) els.countdown.textContent = clock;
+  const returnId = els.returnBuilding.value || els.building.value;
+  const classBuilding = state.buildings.find((b) => b.id === returnId)?.name || state.result.building.name;
   const safeMinutes = Math.max(0, Math.floor(diffSec / 60) - safe.bufferMinutes);
+  els.contextCard.classList.toggle("is-tight", safeMinutes < 20);
   els.bannerCopy.innerHTML = diffSec > 0
-    ? `Còn <strong class="countdown-strong">${clock}</strong> đến giờ vào lớp tại ${escapeHtml(state.result.building.name)} · <strong>${safeMinutes} phút</strong> ăn an toàn (đã trừ ${safe.bufferMinutes}p dự phòng).`
-    : `Đã đến giờ vào lớp tại ${escapeHtml(state.result.building.name)}. Bấm "Gợi ý tiết" để chọn khoảng nghỉ tiếp theo.`;
+    ? `<strong class="countdown-strong">${clock}</strong>
+       <div><p class="context-title">nữa vào lớp ở ${escapeHtml(classBuilding)}</p>
+       <p class="card-sub"><strong>${safeMinutes} phút ăn an toàn</strong>, đã trừ ${safe.bufferMinutes} phút dự phòng</p></div>`
+    : `<div><p class="context-title">Đã đến giờ vào lớp ở ${escapeHtml(classBuilding)}</p><p class="card-sub">Chọn giờ vào lớp tiếp theo để xem quán kịp giờ.</p></div>`;
 }
 
 function openLightbox(src, alt = "") {
@@ -508,10 +523,9 @@ function openLightbox(src, alt = "") {
   els.lightbox.showModal();
 }
 
+// Chỉ hiện nhãn độ đông khi có báo cáo trực tiếp hoặc dữ liệu có nguồn; số ước tính chung không giúp chọn quán.
 function crowdInfo(crowd) {
-  if (!crowd) {
-    return { cls: "unknown", text: "Chưa rõ độ đông", hint: "Chưa có dữ liệu tin cậy về độ đông hiện tại" };
-  }
+  if (!crowd?.reliable) return null;
   if (crowd.isLive) {
     return {
       cls: crowdBadgeClass(crowd.level),
@@ -519,23 +533,11 @@ function crowdInfo(crowd) {
       hint: `Sinh viên ${crowd.updatedBy || ""} báo ${timeAgo(crowd.updatedAt)}`
     };
   }
-  if (crowd.reliable) {
-    return {
-      cls: crowdBadgeClass(crowd.level),
-      text: `Theo khung giờ · ${crowd.level} (~${crowd.waitMinutes}p)`,
-      hint: `Nguồn: ${crowd.source} · cập nhật ${formatDate(crowd.updatedAt)}`
-    };
-  }
   return {
     cls: crowdBadgeClass(crowd.level),
-    text: `Ước tính · ${crowd.level} (~${crowd.waitMinutes}p)`,
-    hint: crowd.basis || "Ước tính theo khung giờ trưa"
+    text: `Theo khung giờ · ${crowd.level} (~${crowd.waitMinutes}p)`,
+    hint: `Nguồn: ${crowd.source} · cập nhật ${formatDate(crowd.updatedAt)}`
   };
-}
-
-// Thẻ quán đã có dòng "về lớp còn dư X phút" nên bỏ lý do trùng ý.
-function cardReasons(shop) {
-  return (shop.reasons || []).filter((r) => !r.startsWith("Dư "));
 }
 
 function timeBreakdown(shop) {
@@ -549,23 +551,114 @@ function safetyText(shop) {
     : `Sát giờ · dư ${shop.spareMinutes}p`;
 }
 
+/** Bỏ dấu tiếng Việt để tìm "bun oc" vẫn ra "Bún ốc". */
+function plainText(value) {
+  return String(value).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+}
+
+/** Thanh thời gian: mỗi đoạn dài theo số phút, đoạn cuối là thời gian còn dư (giới hạn để các đoạn khác vẫn đọc được). */
+function timeBar(shop) {
+  const parts = [
+    ["walk", "Đi", shop.walkMinutes],
+    ["wait", "Chờ", shop.waitEstimateMinutes + (shop.prepMinutes || 0)],
+    ["eat", "Ăn", shop.eatMinutes],
+    ["walk", "Về", shop.returnWalkMinutes]
+  ];
+  const spare = Math.min(Math.max(0, shop.spareMinutes), Math.round(shop.totalMinutes * 0.6));
+  return `
+    <div class="timebar" title="${escapeHtml(timeBreakdown(shop))}">
+      <div class="timebar-track" aria-hidden="true">
+        ${parts.map(([cls, , m]) => `<span class="seg ${cls}" style="flex-grow:${m}"></span>`).join("")}
+        ${spare ? `<span class="seg spare" style="flex-grow:${spare}"></span>` : ""}
+      </div>
+      <p class="timebar-legend">${parts.map(([cls, label, m]) => `<span><i class="dot ${cls}"></i>${label} ${m}p</span>`).join("")}<strong>Tổng ${shop.totalMinutes}p</strong></p>
+    </div>`;
+}
+
+function shopFacts(shop) {
+  return `<p class="shop-facts">
+    <span><i data-lucide="footprints" class="icon-xs"></i> ${shop.walkMinutes}p đi bộ</span>
+    <span><i data-lucide="wallet" class="icon-xs"></i> ~${formatPrice(shop.avgPrice)}</span>
+    <span><i data-lucide="star" class="icon-xs"></i> ${shop.rating || "–"} (${shop.reviewCount || 0} đánh giá)</span>
+  </p>`;
+}
+
+function crowdBadge(shop) {
+  const ci = crowdInfo(shop.crowd);
+  return ci ? `<span class="badge ${ci.cls}" title="${escapeHtml(ci.hint)}">${escapeHtml(ci.text)}</span>` : "";
+}
+
+function liveNote(shop) {
+  const crowd = shop.crowd;
+  return crowd?.isLive && crowd.note ? `<div class="live-note-box"><strong>${escapeHtml(crowd.updatedBy)}:</strong> "${escapeHtml(crowd.note)}"</div>` : "";
+}
+
+function renderBestCard(shop) {
+  // Số phút dư đã hiện to ở trên nên không lặp lại trong lý do.
+  const reasons = (shop.reasons || []).filter((r) => !r.startsWith("Dư "));
+  return `
+    <article class="card best-card">
+      <div class="card-media">
+        <img src="${escapeHtml(shop.image)}" alt="${escapeHtml(shop.name)}" loading="lazy" />
+        <div class="card-badges">${crowdBadge(shop)}</div>
+      </div>
+      <div class="card-body">
+        <h4 class="card-title">${escapeHtml(shop.name)}</h4>
+        <div class="card-verdict ${shop.safety}">
+          <span class="verdict-num">${shop.spareMinutes}<small>phút dư</small></span>
+          <span><strong>${shop.safety === "safe" ? "Kịp giờ" : "Sát giờ"}</strong>${shop.quickestDish ? `<span class="verdict-dish">nếu gọi ${escapeHtml(shop.quickestDish)}</span>` : ""}</span>
+        </div>
+        ${timeBar(shop)}
+        ${shopFacts(shop)}
+        ${reasons.length ? `<p class="best-why"><strong>Vì sao:</strong> ${escapeHtml(reasons.join(" · "))}</p>` : ""}
+        <p class="card-sub card-address">${escapeHtml(shop.address)}</p>
+        ${shop.crowd?.reliable ? "" : `<p class="card-sub">Chưa rõ quán có đông không. <button type="button" class="text-link" data-speed-reviews="${shop.id}">Xem nhận xét tốc độ</button></p>`}
+        ${liveNote(shop)}
+        <div class="card-actions">
+          <button type="button" class="btn-primary" data-detail="${shop.id}">Xem món kịp giờ</button>
+          <button type="button" class="btn-secondary" data-status="${shop.id}">Báo tình hình</button>
+        </div>
+      </div>
+    </article>`;
+}
+
+function renderShopRow(shop) {
+  return `
+    <article class="card shop-row">
+      <img class="shop-row-img" src="${escapeHtml(shop.image)}" alt="${escapeHtml(shop.name)}" loading="lazy" />
+      <div class="shop-row-body">
+        <h4 class="card-title">${escapeHtml(shop.name)}</h4>
+        <p class="shop-row-badges">
+          <span class="badge card-verdict ${shop.safety}">${shop.safety === "safe" ? "Kịp giờ" : "Sát giờ"} · dư ${shop.spareMinutes}p</span>
+          ${shop.best ? `<span class="badge best">Gợi ý tốt nhất</span>` : ""}
+          ${crowdBadge(shop)}
+        </p>
+        ${shopFacts(shop)}
+        ${liveNote(shop)}
+        <div class="shop-row-actions">
+          <button type="button" class="text-link" data-detail="${shop.id}">Xem món</button>
+          <button type="button" class="text-link muted" data-status="${shop.id}">Báo tình hình</button>
+        </div>
+      </div>
+    </article>`;
+}
+
 function renderList() {
   if (!state.result) return;
   let shops = [...state.result.restaurants];
 
   if (state.search) {
-    shops = shops.filter((s) =>
-      `${s.name} ${s.category} ${s.address}`.toLowerCase().includes(state.search)
-    );
+    const query = plainText(state.search);
+    shops = shops.filter((s) => plainText([s.name, s.category, s.address, ...(s.dishes || [])].join(" ")).includes(query));
   }
-  if (state.chip === "fits") shops = shops.filter((s) => s.fits);
   if (state.chip === "quiet") shops = shops.filter((s) => s.crowd?.reliable && (s.crowd.level === "Vắng" || s.crowd.level === "Ít"));
   if (state.chip === "cheap") shops = shops.filter((s) => s.avgPrice <= 35000);
   if (state.chip === "near") shops.sort((a, b) => a.distanceMeters - b.distanceMeters);
 
   const hiddenLate = state.result.excludedByTime || 0;
-  els.listMeta.innerHTML = `<strong>${shops.length} quán kịp giờ</strong>${hiddenLate ? ` · <span class="meta-hidden">đã ẩn ${hiddenLate} quán không kịp quay lại lớp</span>` : ""}<span class="meta-hint"> · "Gợi ý tốt nhất" = 3 quán hợp bộ lọc cá nhân của bạn nhất (gần, nhanh, vừa giá, đánh giá tốt)</span>`;
+  els.listMeta.innerHTML = `<strong>${shops.length} quán kịp giờ</strong>${hiddenLate ? ` · <span class="meta-hidden">đã ẩn ${hiddenLate} quán không kịp quay lại lớp</span>` : ""}`;
   if (!shops.length) {
+    state.listHtml = null;
     els.list.innerHTML = `
       <div class="panel-card">
         <p style="margin:0 0 10px">Không tìm thấy quán phù hợp với khung giờ hoặc bộ lọc hiện tại.</p>
@@ -589,53 +682,33 @@ function renderList() {
     return;
   }
 
-  els.list.innerHTML = shops.map((shop) => {
-    const crowd = shop.crowd;
-    const ci = crowdInfo(crowd);
-
-    return `
-      <article class="card ${shop.best ? "is-best" : ""}">
-        <div class="card-media">
-          <img src="${escapeHtml(shop.image)}" alt="${escapeHtml(shop.name)}" loading="lazy" />
-          <div class="card-badges">
-            ${shop.best ? `<span class="badge best"><i data-lucide="sparkles" class="icon-xs"></i> Gợi ý tốt nhất</span>` : ""}
-            <span class="badge ${ci.cls}" title="${escapeHtml(ci.hint)}">${escapeHtml(ci.text)}</span>
-          </div>
-        </div>
-        <div class="card-body">
-          <div class="card-title-row">
-            <h3 class="card-title">${escapeHtml(shop.name)}</h3>
-            <span class="card-rating"><i data-lucide="star" class="icon-xs"></i> ${shop.rating || "–"} (${shop.reviewCount} đánh giá)</span>
-          </div>
-          <div class="card-verdict ${shop.fits ? shop.safety : "late"}">
-            <i data-lucide="${shop.safety === "safe" ? "circle-check" : "alarm-clock"}" class="icon-sm"></i>
-            <span><strong>${shop.fits ? (shop.safety === "safe" ? "Kịp giờ" : "Sát giờ") : "Có thể trễ"}</strong> · về lớp còn dư <strong>${shop.spareMinutes} phút</strong>${shop.quickestDish ? `<span class="verdict-dish">nếu gọi ${escapeHtml(shop.quickestDish)}</span>` : ""}</span>
-          </div>
-          <p class="card-sub card-address"><i data-lucide="map-pin" class="icon-xs"></i> ${escapeHtml(shop.category)} · ${escapeHtml(shop.address)}</p>
-          ${cardReasons(shop).length ? `<p class="reason-row"><i data-lucide="lightbulb" class="icon-xs"></i> <span><strong>Vì sao gợi ý:</strong> ${cardReasons(shop).map(escapeHtml).join(" · ")}</span></p>` : ""}
-          <div class="card-stats">
-            <span class="stat-pill"><i data-lucide="navigation" class="icon-xs"></i> ${shop.distanceMeters}m (${shop.walkMinutes}p)</span>
-            <span class="stat-pill"><i data-lucide="wallet" class="icon-xs"></i> ~${formatPrice(shop.avgPrice)}</span>
-            <span class="stat-pill" title="${escapeHtml(timeBreakdown(shop))}"><i data-lucide="timer" class="icon-xs"></i> Tổng ${shop.totalMinutes}p</span>
-          </div>
-          <p class="card-sub time-breakdown">${escapeHtml(timeBreakdown(shop))}</p>
-          ${!crowd ? `<button type="button" class="text-link" data-speed-reviews="${shop.id}">Xem nhận xét về tốc độ phục vụ</button>` : ""}
-          ${crowd?.isLive && crowd.note ? `<div class="live-note-box"><strong>${escapeHtml(crowd.updatedBy)}:</strong> "${escapeHtml(crowd.note)}"</div>` : ""}
-          <div class="card-actions">
-            <button type="button" class="btn-secondary" data-detail="${shop.id}">Chi tiết</button>
-            <button type="button" class="btn-primary" data-status="${shop.id}"><i data-lucide="activity" class="icon-sm"></i> Báo tình hình</button>
-          </div>
-        </div>
-      </article>
-    `;
-  }).join("");
+  // Chỉ tách nhóm "gợi ý tốt nhất" khi đang xem danh sách mặc định; khi tìm, lọc hoặc sắp xếp thì giữ đúng thứ tự người dùng chọn.
+  const split = els.sort.value === "score" && !state.search && state.chip === "all";
+  const best = split ? shops.filter((s) => s.best) : [];
+  const others = split ? shops.filter((s) => !s.best) : shops;
+  const html = `
+    ${best.length ? `
+      <section>
+        <div class="list-section-head"><h3><i data-lucide="sparkles" class="icon-sm"></i> Gợi ý tốt nhất cho bạn</h3><p class="card-sub">Đủ giờ, gần, lên món nhanh, vừa giá, đánh giá tốt</p></div>
+        <div class="best-grid">${best.map(renderBestCard).join("")}</div>
+      </section>` : ""}
+    ${others.length ? `
+      <section>
+        ${best.length ? `<div class="list-section-head"><h3>Các quán khác cũng kịp giờ</h3><p class="card-sub">${others.length} quán</p></div>` : ""}
+        <div class="shop-rows">${others.map(renderShopRow).join("")}</div>
+      </section>` : ""}
+  `;
+  // Danh sách tự làm mới vài giây một lần; không vẽ lại khi không có gì đổi để tránh nháy ảnh.
+  if (state.listHtml === html) return;
+  state.listHtml = html;
+  els.list.innerHTML = html;
 
   renderIcons();
 
   els.list.querySelectorAll("[data-detail]").forEach((btn) => {
     btn.onclick = () => openDetail(btn.dataset.detail);
   });
-  els.list.querySelectorAll("[data-speed-reviews]").forEach(btn => {
+  els.list.querySelectorAll("[data-speed-reviews]").forEach((btn) => {
     btn.onclick = () => openDetail(btn.dataset.speedReviews, true);
   });
   els.list.querySelectorAll("[data-status]").forEach((btn) => {
@@ -900,10 +973,8 @@ async function openDetail(id, showSpeedReviews = false, preview = false) {
 
       <h4>Độ đông &amp; thời gian chờ</h4>
       <div class="crowd-summary">
-        <span class="badge ${ci.cls}">${escapeHtml(ci.text)}</span>
-        <span class="card-sub">${shop.crowd
-          ? (shop.crowd.reliable ? escapeHtml(ci.hint) : "Ước tính theo khung giờ trưa (đông nhất 11:30–13:00), không phải số liệu trực tiếp.")
-          : "Chưa rõ tình trạng hiện tại của quán."}</span>
+        ${ci ? `<span class="badge ${ci.cls}">${escapeHtml(ci.text)}</span>` : ""}
+        <span class="card-sub">${ci ? escapeHtml(ci.hint) : `Chưa có ai báo tình hình quán lúc này. Tạm tính chờ ${shop.waitEstimateMinutes} phút khi xét kịp giờ.`}</span>
         ${!shop.crowd?.isLive ? `<button type="button" class="text-link" id="jump-speed-reviews">Xem nhận xét về tốc độ phục vụ (${speedReviews.length})</button>` : ""}
       </div>
       <div class="review-list" style="margin-bottom:14px">
@@ -1326,14 +1397,13 @@ function applyLanguage(lang) {
     const key = el.getAttribute("data-i18n");
     if (dict[key]) el.textContent = dict[key];
   });
-  if ($("#list-title")) $("#list-title").textContent = dict.list_title;
   if ($("#search-input")) $("#search-input").placeholder = dict.search_ph;
 }
 
 const TOUR_STEPS = [
   { view: "explore", target: ".class-pick", title: ["Khai báo giờ học", "Set your class time"], description: ["Chọn tòa đang học, tòa học tiếp theo và giờ vào lớp. App tự trừ thời gian đi, chờ, ăn và về, cộng 8 phút dự phòng.", "Choose your current and next building and class time. The app accounts for walking, waiting, eating and an 8-minute buffer."] },
   { view: "explore", target: "#list .card .card-verdict", title: ["Xem quán nào kịp giờ", "See which places fit"], description: ["Mỗi thẻ cho biết về lớp còn dư bao nhiêu phút và nên gọi món gì. Dùng Bộ lọc nếu cần chỉnh giá hoặc khoảng cách.", "Each card shows your spare minutes and what to order. Use Filters to adjust price or distance."] },
-  { view: "detail", target: "#detail .menu-item", title: ["Chọn món kịp giờ", "Pick a dish that fits"], description: ["Bấm Chi tiết để xem từng món có nhãn Kịp giờ, Sát giờ hoặc Không kịp, cùng giá, đánh giá và chỉ đường.", "Open Details to see whether each dish fits your break, plus prices, reviews and directions."] },
+  { view: "detail", target: "#detail .menu-item", title: ["Chọn món kịp giờ", "Pick a dish that fits"], description: ["Bấm Xem món để xem từng món có nhãn Kịp giờ, Sát giờ hoặc Không kịp, cùng giá, đánh giá và chỉ đường.", "Open a restaurant to see whether each dish fits your break, plus prices, reviews and directions."] },
   { view: "create", target: "#create-group-form button[type=submit]", title: ["Rủ bạn ăn cùng", "Invite friends"], description: ["Đăng nhập, tạo phòng ở tab Nhóm ăn rồi gửi link mời. Bạn bè chỉ cần nhập tên, không cần tài khoản.", "Sign in, create a room in Group Lunch and share the link. Friends only need to enter a name."] },
   { view: "room", target: "[data-vote]:not([data-unvote])", title: ["Bình chọn quán", "Vote for restaurants"], description: ["Danh sách chỉ gồm quán hợp với cả nhóm. Mỗi người chọn được nhiều quán và đổi phiếu trước khi chốt. Phòng này là minh họa.", "The list only shows places that suit the group. Vote for several and change your mind before it closes. This room is a preview."] },
   { view: "room", target: "#confirm-group", title: ["Chốt quán và đi ăn", "Confirm and go"], description: ["Trưởng nhóm bấm Chốt địa điểm, cả nhóm nhận quán và chỉ đường. Bấm nút dấu hỏi trên thanh đầu trang để xem lại hướng dẫn.", "The host confirms and everyone gets directions. Use the question-mark button at the top to replay this guide."] }
@@ -1350,10 +1420,10 @@ function deadlineText(deadlineMs, isHost) {
   const left = Math.max(0, Math.floor((deadlineMs - Date.now()) / 1000));
   if (left <= 0) {
     return isHost
-      ? `<i data-lucide="bell-ring" class="icon-xs"></i> <strong>Đã hết hạn bình chọn.</strong> Bạn là trưởng nhóm, hãy bấm "Chốt địa điểm" để cả nhóm xuất phát.`
-      : `<i data-lucide="lock" class="icon-xs"></i> <strong>Đã hết hạn bình chọn.</strong> Đang chờ trưởng nhóm chốt quán.`;
+      ? `<i data-lucide="bell-ring" class="icon-xs"></i> <span><strong>Đã hết hạn bình chọn.</strong> Bạn là trưởng nhóm, hãy bấm "Chốt địa điểm" để cả nhóm xuất phát.</span>`
+      : `<i data-lucide="lock" class="icon-xs"></i> <span><strong>Đã hết hạn bình chọn.</strong> Đang chờ trưởng nhóm chốt quán.</span>`;
   }
-  return `<i data-lucide="timer" class="icon-xs"></i> Còn <strong class="deadline-clock">${clockText(left)}</strong> để bình chọn`;
+  return `<i data-lucide="timer" class="icon-xs"></i> <span>Còn <strong class="deadline-clock">${clockText(left)}</strong> để bình chọn</span>`;
 }
 
 function clockText(seconds) {
@@ -1606,7 +1676,7 @@ async function syncGroupRoom() {
   }
 }
 
-function renderGroupStepper(activeStep) {
+function renderGroupStepper(activeStep, isHost = true) {
   const isEn = state.lang === "en";
   const collapsed = state.groupGuideCollapsed;
   const steps = isEn
@@ -1619,37 +1689,25 @@ function renderGroupStepper(activeStep) {
     : [
         ["Tạo hoặc vào phòng", "Nhập tên nhóm để tạo phòng hoặc nhập mã từ bạn bè."],
         ["Mời bạn bè", "Bấm 'Sao chép link mời' và gửi qua Zalo/Messenger."],
-        ["Chọn quán & Món", "Kéo xuống danh sách quán và bấm 'Bình chọn' quán bạn thích."],
-        ["Chốt địa điểm", "Xem kết quả realtime và bấm 'Chốt địa điểm' để đi ăn."]
+        ["Bình chọn quán", "Xem danh sách quán và bấm 'Bình chọn' quán bạn thích."],
+        isHost
+          ? ["Chốt địa điểm", "Xem kết quả realtime và bấm 'Chốt địa điểm' để đi ăn."]
+          : ["Chờ chốt quán", "Theo dõi kết quả, trưởng nhóm sẽ chốt quán cho cả nhóm."]
       ];
   return `
-    <div class="panel-card group-guide-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;${collapsed ? "" : "margin-bottom:10px"}">
-        <p class="eyebrow" style="margin:0"><i data-lucide="compass" class="icon-xs"></i> ${isEn ? "Step-by-step guide" : "Hướng dẫn thao tác nhóm ăn"}</p>
-        <label class="guide-toggle-wrap">
-          <span>${collapsed ? (isEn ? "Show guide" : "Mở rộng") : (isEn ? "Collapse" : "Thu gọn")}</span>
-          <button type="button" role="switch" id="toggle-group-guide" class="toggle-switch ${collapsed ? "" : "is-on"}" aria-checked="${!collapsed}" aria-label="${isEn ? "Toggle guide" : "Bật tắt hướng dẫn"}">
-            <span class="toggle-thumb"></span>
-          </button>
-        </label>
-      </div>
-      ${collapsed ? "" : `
-        <div class="group-stepper">
-          ${steps.map(([title, desc], i) => {
-            const num = i + 1;
-            const cls = num === activeStep ? "is-active" : num < activeStep ? "is-done" : "";
-            return `
-              <div class="stepper-item ${cls}">
-                <span class="guide-num">${num < activeStep ? "✓" : num}</span>
-                <div>
-                  <strong style="font-size:13px;display:block">${title}</strong>
-                  <span class="card-sub">${desc}</span>
-                </div>
-              </div>
-            `;
-          }).join("")}
-        </div>
-      `}
+    <div class="group-progress ${collapsed ? "is-collapsed" : ""}">
+      <ol class="group-stepper">
+        ${steps.map(([title, desc], i) => {
+          const num = i + 1;
+          const cls = num === activeStep ? "is-active" : num < activeStep ? "is-done" : "";
+          return `
+            <li class="stepper-item ${cls}" ${num === activeStep ? 'aria-current="step"' : ""}>
+              <span class="guide-num">${num < activeStep ? "✓" : num}</span>
+              <div><strong>${title}</strong>${collapsed ? "" : `<span class="card-sub">${desc}</span>`}</div>
+            </li>`;
+        }).join("")}
+      </ol>
+      <button type="button" id="toggle-group-guide" class="icon-btn" aria-expanded="${!collapsed}" aria-label="${isEn ? "Toggle guide" : "Hiện hoặc ẩn hướng dẫn từng bước"}"><i data-lucide="${collapsed ? "chevron-down" : "chevron-up"}" class="icon-sm"></i></button>
     </div>
   `;
 }
@@ -1662,6 +1720,54 @@ function currentPreferences() {
 
 function memberCredentials() {
   return { memberId: state.session.memberId, guestToken: state.session.guestToken };
+}
+
+function memberSchedule(member) {
+  const p = member.preferences;
+  if (!p?.nextClassAt) return "";
+  const time = new Date(p.nextClassAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+  return ` · ${escapeHtml(p.building)}, vào lớp ${time}`;
+}
+
+async function updateGroupPreferences(preferences, message) {
+  const code = state.session.code;
+  try {
+    const updated = await api(`/api/groups/${code}/preferences`, { method: "PATCH", body: JSON.stringify({ ...memberCredentials(), preferences }) });
+    if (state.session.code !== code) return;
+    state.session.group = updated;
+    saveJson(SESSION_KEY, state.session);
+    if (state.tab === "group") renderGroupPanel();
+    showToast(message);
+  } catch (err) { showToast(err.message); }
+}
+
+/** Đổi tòa hoặc giờ học thì báo ngay cho phòng đang mở; giữ nguyên bộ lọc đã dùng cho nhóm. */
+function shareSchedule() {
+  const g = state.session.group;
+  if (state.tour || !g || g.status !== "open") return;
+  const now = currentPreferences();
+  const mine = g.members.find((m) => m.id === state.session.memberId)?.preferences;
+  updateGroupPreferences({ ...now, ...mine, building: now.building, returnBuilding: now.returnBuilding, nextClassAt: now.nextClassAt }, "Đã cập nhật giờ học của bạn cho nhóm.");
+}
+
+/** Trên điện thoại, khi đã ở trong phòng thì thu gọn khung giờ học, chỉ mở ra khi người dùng muốn đổi. */
+function syncScheduleCard() {
+  els.contextCard.classList.toggle("in-room", state.tab === "group" && Boolean(state.session.group) && !state.roomSettingsOpen);
+}
+
+/** Quán đã chốt: thông tin cả nhóm cần nhất lúc này, nên đặt to ngay đầu phòng. */
+function renderWinner(g, shop) {
+  return `
+    <div class="winner-card">
+      ${shop?.image ? `<img src="${escapeHtml(shop.image)}" alt="${escapeHtml(g.winner.name)}" />` : ""}
+      <div class="winner-body">
+        <p class="winner-label">Đã chốt: cả nhóm đi ăn ở</p>
+        <h2>${escapeHtml(g.winner.name)}</h2>
+        <p>${escapeHtml(g.winner.address)}</p>
+        ${shop ? `<p>${shop.walkMinutes} phút đi bộ · ~${formatPrice(shop.avgPrice)} · về lớp còn dư ${shop.spareMinutes} phút</p>` : ""}
+      </div>
+      <a class="btn-primary btn-lg" href="${escapeHtml(g.winner.mapsUrl)}" target="_blank" rel="noopener"><i data-lucide="map-pin" class="icon-sm"></i> Chỉ đường</a>
+    </div>`;
 }
 
 async function renderGroupPanel(preview = null) {
@@ -1681,28 +1787,30 @@ async function renderGroupPanel(preview = null) {
     const shops = hasGroupPrefs ? g.recommendations || [] : state.result?.restaurants || [];
     const myVote = g.votes.find((v) => v.memberId === session.memberId);
     const myChoiceIds = new Set(myVote?.restaurantIds || []);
+    const SHORT_LIST = 6;
+    // Rút gọn danh sách, nhưng luôn giữ quán mình đã chọn để còn rút phiếu được.
+    const visibleShops = state.showAllShops ? shops : shops.filter((s, i) => i < SHORT_LIST || myChoiceIds.has(s.id));
 
     const rawTally = Array.isArray(g.tally)
       ? g.tally
       : Object.entries(g.tally || {}).map(([restaurantId, votes]) => ({ restaurantId, votes }));
-    const tallyMap = Object.fromEntries(rawTally.map((r) => [r.restaurantId, Number(r.votes || 0)]));
     const tallyEntries = rawTally
-      .filter((r) => Number(r.votes || 0) > 0)
-      .sort((a, b) => Number(b.votes) - Number(a.votes));
-    const totalVotes = tallyEntries.reduce((acc, r) => acc + Number(r.votes), 0);
-    const topCount = Number(tallyEntries[0]?.votes || 0);
-    const leaders = tallyEntries.filter((r) => Number(r.votes) === topCount);
+      .filter((r) => Number(r.votes || 0) > 0);
+    const eligibleEntries = tallyEntries.filter((r) => r.eligible !== false);
+    const topCount = Number(eligibleEntries[0]?.votes || 0);
+    const leaders = eligibleEntries.filter((r) => Number(r.votes) === topCount);
     const isTie = leaders.length > 1 && topCount > 0;
     const votedMemberIds = new Set(g.votes.filter((v) => v.restaurantIds?.length).map((v) => v.memberId));
-    const unvotedCount = Math.max(0, g.members.length - votedMemberIds.size);
     const unvotedNames = g.members.filter((m) => !votedMemberIds.has(m.id)).map((m) => m.name);
     const deadlineMs = g.voteDeadline ? Date.parse(g.voteDeadline) : null;
     const expired = Boolean(g.votingClosed || (deadlineMs && deadlineMs <= Date.now()));
     const canVote = g.status === "open" && !expired;
+    const needsConfirmAsk = canVote && unvotedNames.length > 0;
     const activeStep = g.status === "confirmed" ? 5 : myChoiceIds.size ? 4 : g.members.length > 1 ? 3 : 2;
 
     els.groupPanel.innerHTML = `
-      ${renderGroupStepper(activeStep)}
+      ${renderGroupStepper(activeStep, isHost)}
+      ${g.winner ? renderWinner(g, shops.find((s) => s.id === g.winner.id)) : ""}
       <div class="panel-card">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
           <div>
@@ -1721,62 +1829,54 @@ async function renderGroupPanel(preview = null) {
             const hasVoted = votedMemberIds.has(m.id);
             return `<span class="stat-pill" style="${hasVoted ? "background:var(--primary-soft);color:var(--primary);border:1px solid var(--primary-border)" : ""}">
               <i data-lucide="${hasVoted ? "check" : "clock"}" class="icon-xs"></i>
-              ${escapeHtml(m.name)}${m.id === g.hostId ? " (Chủ phòng)" : ""}
+              ${escapeHtml(m.name)}${m.id === g.hostId ? " (Chủ phòng)" : ""}${memberSchedule(m)}
             </span>`;
           }).join("")}
         </div>
-        <p class="card-sub" style="margin-top:8px">${g.members.length} thành viên · ${votedMemberIds.size}/${g.members.length} người đã bình chọn${unvotedNames.length && g.status === "open" ? ` · Chưa chọn: ${unvotedNames.map(escapeHtml).join(", ")}` : ""}</p>
         ${g.status === "open" && deadlineMs ? `
           <div class="deadline-box ${expired ? "is-expired" : ""}" id="deadline-box" data-deadline="${deadlineMs}">
             ${deadlineText(deadlineMs, isHost)}
           </div>
         ` : ""}
-        ${g.status === "open" ? `<div class="room-tools">
-          ${isHost ? `<form id="deadline-form" class="deadline-form"><label class="input-field">${g.voteDeadline ? "Đổi hạn bình chọn" : "Đặt hạn bình chọn"}<input id="deadline-input" type="datetime-local" required value="${g.voteDeadline ? toLocalInput(new Date(g.voteDeadline)) : ""}"></label><button class="btn-secondary" type="submit">Lưu thời hạn</button></form>` : ""}
-          <button id="share-preferences" class="btn-secondary" type="button">Cập nhật điều kiện của tôi cho nhóm</button>
-        </div>` : ""}
-
-        ${g.winner ? `
-          <div class="live-note-box" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-            <div><strong>Đã chốt: ${escapeHtml(g.winner.name)}</strong> (${escapeHtml(g.winner.address)})</div>
-            <a class="btn-primary" href="${escapeHtml(g.winner.mapsUrl)}" target="_blank" rel="noopener" style="text-decoration:none"><i data-lucide="map-pin" class="icon-sm"></i> Chỉ đường</a>
+        ${g.status === "open" ? `<details class="room-settings" ${state.roomSettingsOpen ? "open" : ""}>
+          <summary>${isHost ? "Đổi hạn bình chọn, giờ học của tôi" : "Đổi giờ học, bộ lọc của tôi"}</summary>
+          <div class="room-tools">
+            ${isHost ? `<form id="deadline-form" class="deadline-form"><label class="input-field">Hạn bình chọn<input id="deadline-input" type="datetime-local" required value="${g.voteDeadline ? toLocalInput(new Date(g.voteDeadline)) : ""}"></label><button class="btn-secondary" type="submit">Lưu hạn</button></form>` : ""}
+            <div><p class="card-sub">Đổi tòa hoặc giờ vào lớp ở khung trên cùng, danh sách quán của nhóm sẽ tự cập nhật.</p><button id="share-preferences" class="btn-secondary" type="button">Dùng cả bộ lọc giá, khoảng cách của tôi cho nhóm</button></div>
           </div>
-        ` : ""}
+        </details>` : ""}
       </div>
 
-      <div class="panel-card">
+      <div class="room-grid ${g.status === "confirmed" ? "is-done" : ""}">
+      <div class="panel-card room-results">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap">
-          <div>
-            <p class="eyebrow"><span class="live-dot"></span> Thống kê trực tiếp</p>
-            <h3 style="margin:2px 0 0">Kết quả bình chọn realtime</h3>
-          </div>
-          ${isHost && g.status === "open" ? `<button type="button" class="btn-primary" id="confirm-group" ${totalVotes === 0 ? "disabled" : ""}><i data-lucide="check" class="icon-sm"></i> Chốt địa điểm</button>` : ""}
+          <h3 style="margin:0"><span class="live-dot"></span> Kết quả bình chọn</h3>
+          ${isHost && g.status === "open" ? `<button type="button" class="btn-primary" id="confirm-group" ${eligibleEntries.length === 0 ? "disabled" : ""}><i data-lucide="check" class="icon-sm"></i> Chốt địa điểm</button>` : ""}
         </div>
 
-        <div class="vote-kpi-grid">
-          <div class="vote-kpi">
-            <span class="vote-kpi-num">${totalVotes}</span>
-            <span class="vote-kpi-label">Tổng phiếu</span>
-          </div>
-          <div class="vote-kpi">
-            <span class="vote-kpi-num">${votedMemberIds.size}/${g.members.length}</span>
-            <span class="vote-kpi-label">Đã bình chọn</span>
-          </div>
-          <div class="vote-kpi">
-            <span class="vote-kpi-num">${unvotedCount}</span>
-            <span class="vote-kpi-label">Chưa chọn</span>
-          </div>
+        ${isHost && needsConfirmAsk && eligibleEntries.length && state.confirmAsk === g.code ? `
+          <div class="confirm-ask" role="alert">
+            <p><strong>Còn ${unvotedNames.length} người chưa chọn (${unvotedNames.map(escapeHtml).join(", ")}).</strong> Chốt <strong>${escapeHtml(eligibleEntries[0].name)}</strong> luôn? Chốt rồi không đổi lại được.</p>
+            <div><button type="button" class="btn-primary" id="confirm-anyway">Vẫn chốt</button><button type="button" class="btn-secondary" id="confirm-wait">Đợi thêm</button></div>
+          </div>` : ""}
+        <div class="vote-progress">
+          <div class="vote-bar-track"><div class="vote-bar-fill" style="width:${Math.round((votedMemberIds.size / Math.max(1, g.members.length)) * 100)}%"></div></div>
+          <p class="card-sub"><strong>${votedMemberIds.size}/${g.members.length} người đã bình chọn</strong>${unvotedNames.length && g.status === "open" ? ` · Chưa chọn: ${unvotedNames.map(escapeHtml).join(", ")}` : ""}</p>
         </div>
 
-        ${isTie ? `<div class="live-note-box" style="background:var(--warn-soft);border-color:#fde68a;color:#92400e;margin-bottom:10px">Đang hòa phiếu (${topCount} phiếu). Hãy bình chọn thêm hoặc thống nhất trước khi chốt.</div>` : ""}
-        ${tallyEntries.length === 0 ? `<p class="card-sub">Chưa có phiếu bình chọn nào. Hãy chọn quán bên dưới để bắt đầu!</p>` : `
+        ${isTie && g.status === "open" ? `<div class="live-note-box" style="background:var(--warn-soft);border-color:#fde68a;color:#92400e;margin-bottom:10px">Đang hòa phiếu (${topCount} phiếu). Nếu chốt ngay, app chọn quán gần hơn: <strong>${escapeHtml(leaders[0].name)}</strong>.</div>` : ""}
+        ${tallyEntries.length && !eligibleEntries.length && g.status === "open" ? `<div class="live-note-box" style="background:var(--warn-soft);border-color:#fde68a;color:#92400e;margin-bottom:10px">Các quán đã được chọn không còn hợp với cả nhóm. Hãy bình chọn quán khác${expired ? " (trưởng nhóm cần đổi hạn bình chọn)" : ""}.</div>` : ""}
+        ${tallyEntries.length === 0 ? `<p class="card-sub">Chưa có phiếu nào. Chọn quán trong danh sách để bắt đầu.</p>` : `
           <div class="vote-list">
             ${tallyEntries.map((row, idx) => {
               const shopId = row.restaurantId;
               const count = Number(row.votes);
               const shop = shops.find((s) => s.id === shopId);
-              const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
-              const isLeader = idx === 0 && !isTie;
+              const pct = Math.round((count / Math.max(1, g.members.length)) * 100);
+              const isWinner = g.winner?.id === shopId;
+              const isLeader = isWinner || (!g.winner && idx === 0 && !isTie && row.eligible !== false);
+              // Bằng phiếu thì cùng hạng, để không hiểu nhầm là đã phân thắng thua.
+              const rank = tallyEntries.findIndex((r) => Number(r.votes) === count && (r.eligible !== false) === (row.eligible !== false)) + 1;
               const voters = g.votes
                 .filter((v) => v.restaurantIds?.includes(shopId))
                 .map((v) => g.members.find((m) => m.id === v.memberId)?.name)
@@ -1785,19 +1885,20 @@ async function renderGroupPanel(preview = null) {
                 <div class="vote-rank-card ${isLeader ? "is-leader" : ""}">
                   <div class="vote-rank-top">
                     <div style="display:flex;align-items:center;gap:10px;min-width:0">
-                      <span class="rank-pill ${isLeader ? "rank-1" : ""}">#${idx + 1}</span>
+                      <span class="rank-pill ${isLeader ? "rank-1" : ""}">#${rank}</span>
                       ${shop?.image ? `<img src="${escapeHtml(shop.image)}" alt="" style="width:40px;height:40px;border-radius:8px;object-fit:cover;flex-shrink:0" />` : ""}
                       <div style="min-width:0">
                         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                           <strong style="font-size:14px">${escapeHtml(shop?.name || row.name || shopId)}</strong>
-                          ${isLeader ? `<span class="badge safe">Dẫn đầu</span>` : ""}
+                          ${isLeader ? `<span class="badge safe">${isWinner ? "Đã chốt" : "Dẫn đầu"}</span>` : ""}
+                          ${row.eligible === false && g.status === "open" ? `<span class="badge late">Không còn hợp với cả nhóm</span>` : ""}
                         </div>
                         <div class="card-sub">${voters.length ? `Đã chọn: ${voters.map(escapeHtml).join(", ")}` : ""}</div>
                       </div>
                     </div>
                     <div style="text-align:right;flex-shrink:0">
-                      <strong style="font-size:15px;color:var(--primary)">${pct}%</strong>
-                      <div class="card-sub">${count} phiếu</div>
+                      <strong style="font-size:15px;color:var(--primary)">${count}/${g.members.length} người</strong>
+                      <div class="card-sub">${pct}% nhóm chọn</div>
                     </div>
                   </div>
                   <div class="vote-bar-track">
@@ -1810,41 +1911,43 @@ async function renderGroupPanel(preview = null) {
         `}
       </div>
 
-      <div class="panel-card">
-        <h3>Chọn quán ăn (${shops.length} quán kịp giờ)</h3>
-        <p class="card-sub" style="margin-top:-4px">${hasGroupPrefs ? "Danh sách chỉ gồm quán kịp giờ và hợp điều kiện của mọi thành viên đã khai báo." : 'Danh sách lấy theo giờ vào lớp và bộ lọc của bạn ở tab "Tìm quán".'} Mỗi người có thể chọn nhiều quán và đổi phiếu trước khi chốt.</p>
+      ${g.status === "confirmed" ? "" : `<div class="panel-card room-shops">
+        <h3>Chọn quán (${shops.length} quán cả nhóm đều kịp)</h3>
+        <p class="card-sub">Chọn được nhiều quán, đổi phiếu thoải mái trước khi chốt. Bấm tên quán để xem món.</p>
         ${!shops.length ? '<p class="card-sub">Chưa có quán phù hợp cho cả nhóm. Hãy thống nhất nới điều kiện hoặc cập nhật thời gian ăn.</p>' : ""}
         <div class="vote-list">
-          ${shops.map((s) => {
-            const count = tallyMap[s.id] || 0;
+          ${visibleShops.map((s) => {
             const isMine = myChoiceIds.has(s.id);
             return `
               <div class="vote-item" style="${isMine ? "border-color:var(--primary);background:var(--primary-soft)" : ""}">
                 <div style="display:flex;align-items:center;gap:10px;min-width:0">
                   <img src="${escapeHtml(s.image)}" alt="${escapeHtml(s.name)}" style="width:48px;height:48px;border-radius:8px;object-fit:cover;flex-shrink:0" />
                   <div style="min-width:0">
-                    <strong>${escapeHtml(s.name)}</strong> ${s.best ? `<span class="badge best small">Gợi ý tốt nhất${hasGroupPrefs ? " · Nhóm" : ""}</span>` : ""}
-                    <div class="card-sub">${s.distanceMeters}m · ~${formatPrice(s.avgPrice)} · ★ ${s.rating} · <span class="badge ${s.safety} small">${safetyText(s)}</span> · <strong>${count} phiếu</strong></div>
-                    ${hasGroupPrefs
-                      ? (s.best ? `<div class="card-sub">${escapeHtml(s.recommendationReason || "")}</div>` : "")
-                      : (s.reasons?.length ? `<div class="card-sub">${s.reasons.map(escapeHtml).join(" · ")}</div>` : "")}
+                    <button type="button" class="shop-name-btn" data-room-detail="${s.id}">${escapeHtml(s.name)}</button> ${s.best ? `<span class="badge best small">Gợi ý tốt nhất${hasGroupPrefs ? " cho nhóm" : ""}</span>` : ""}
+                    <div class="card-sub vote-facts"><span class="badge ${s.safety} small">${safetyText(s)}</span><span>${s.walkMinutes}p đi bộ · ~${formatPrice(s.avgPrice)} · ★ ${s.rating}</span></div>
                   </div>
                 </div>
                 ${canVote ? `
-                  <button type="button" class="${isMine ? "btn-secondary" : "btn-primary"}" data-vote="${s.id}" ${isMine ? 'data-unvote="1"' : ""}>
-                    <i data-lucide="${isMine ? "check" : "vote"}" class="icon-sm"></i>
-                    <span>${isMine ? "Đã chọn (Bỏ)" : "Bình chọn"}</span>
+                  <button type="button" class="${isMine ? "btn-secondary" : "btn-vote"}" data-vote="${s.id}" ${isMine ? 'data-unvote="1"' : ""}>
+                    <i data-lucide="${isMine ? "x" : "vote"}" class="icon-sm"></i>
+                    <span>${isMine ? "Bỏ chọn" : "Bình chọn"}</span>
                   </button>
                 ` : ""}
               </div>
             `;
           }).join("")}
         </div>
+        ${visibleShops.length < shops.length ? `<button type="button" class="btn-outline show-more" id="show-all-shops">Xem thêm ${shops.length - visibleShops.length} quán</button>` : ""}
+      </div>`}
       </div>
     `;
 
+    syncScheduleCard();
     renderIcons();
     if (preview) return;
+    els.groupPanel.querySelectorAll("[data-room-detail]").forEach((btn) => {
+      btn.onclick = () => openDetail(btn.dataset.roomDetail).catch((err) => showToast(err.message));
+    });
     if ($("#toggle-group-guide")) {
       $("#toggle-group-guide").onclick = () => {
         state.groupGuideCollapsed = !state.groupGuideCollapsed;
@@ -1852,14 +1955,22 @@ async function renderGroupPanel(preview = null) {
       };
     }
 
+    if ($("#show-all-shops")) $("#show-all-shops").onclick = () => { state.showAllShops = true; renderGroupPanel(); };
+    if ($(".room-settings")) $(".room-settings").ontoggle = (e) => { state.roomSettingsOpen = e.target.open; syncScheduleCard(); };
     $("#copy-invite").onclick = async () => {
       await navigator.clipboard.writeText(inviteUrl);
       showToast("Đã sao chép link mời bạn bè!");
     };
-    $("#leave-group").onclick = () => {
+    $("#leave-group").onclick = async () => {
+      if (!isHost && g.status === "open") {
+        try {
+          await api(`/api/groups/${g.code}/leave`, { method: "POST", body: JSON.stringify(memberCredentials()) });
+        } catch (err) { showToast(err.message); return; }
+      }
       state.session = {};
       saveJson(SESSION_KEY, state.session);
       if (state.user) renderGroupPanel(); else switchTab("explore");
+      if (isHost && g.status === "open") showToast(`Phòng vẫn mở. Nhập mã ${g.code} để quay lại.`);
     };
     if ($("#deadline-form")) $("#deadline-form").onsubmit = async e => {
       e.preventDefault();
@@ -1869,15 +1980,14 @@ async function renderGroupPanel(preview = null) {
         renderGroupPanel();
       } catch (err) { showToast(err.message); }
     };
-    if ($("#share-preferences")) $("#share-preferences").onclick = async () => {
-      try {
-        state.session.group = await api(`/api/groups/${g.code}/preferences`, { method: "PATCH", body: JSON.stringify({ ...memberCredentials(), preferences: currentPreferences() }) });
-        saveJson(SESSION_KEY, state.session);
-        renderGroupPanel();
-      } catch (err) { showToast(err.message); }
+    if ($("#share-preferences")) $("#share-preferences").onclick = () => updateGroupPreferences(currentPreferences(), "Đã áp dụng bộ lọc của bạn cho nhóm.");
+    if ($(".room-settings")) $(".room-settings summary").onclick = () => {
+      // Khung giờ học nằm trên cùng, trên điện thoại cần cuộn lên mới thấy.
+      if (!state.roomSettingsOpen && innerWidth < 768) setTimeout(() => els.contextCard.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
     };
     if ($("#confirm-group")) {
-      $("#confirm-group").onclick = async () => {
+      const confirmGroup = async () => {
+        state.confirmAsk = null;
         try {
           const updated = await api(`/api/groups/${g.code}/confirm`, {
             method: "POST",
@@ -1889,8 +1999,17 @@ async function renderGroupPanel(preview = null) {
           showToast("Đã chốt quán cho nhóm!");
         } catch (err) {
           showToast(err.message);
+          renderGroupPanel();
         }
       };
+      // Chốt rồi không đổi lại được, nên hỏi lại khi còn người chưa chọn mà vẫn còn thời gian.
+      $("#confirm-group").onclick = () => {
+        if (!needsConfirmAsk) return confirmGroup();
+        state.confirmAsk = g.code;
+        renderGroupPanel();
+      };
+      if ($("#confirm-anyway")) $("#confirm-anyway").onclick = confirmGroup;
+      if ($("#confirm-wait")) $("#confirm-wait").onclick = () => { state.confirmAsk = null; renderGroupPanel(); };
     }
     els.groupPanel.querySelectorAll("[data-vote]").forEach((btn) => {
       btn.onclick = async () => {
@@ -1920,11 +2039,13 @@ async function renderGroupPanel(preview = null) {
     return;
   }
 
+  syncScheduleCard();
   els.groupPanel.innerHTML = `
     ${renderGroupStepper(1)}
+    <div class="create-grid">
     <div class="panel-card">
-      <h2>Rủ bạn bè đặt quán chung</h2>
-      <p class="card-sub">Tạo phòng bình chọn hoặc nhập mã phòng để cùng bạn bè chốt quán ăn trưa nhanh chóng.</p>
+      <h2>Tạo phòng ăn mới</h2>
+      <p class="card-sub">Cả nhóm bình chọn, app chỉ gợi ý quán mà ai cũng kịp về lớp.</p>
       <form id="create-group-form" class="form-stack" style="margin-top:12px">
         <label class="input-field">
           Tên nhóm
@@ -1947,11 +2068,13 @@ async function renderGroupPanel(preview = null) {
       </form>
     </div>
     <div class="panel-card">
-      <h3>Tham gia bằng mã phòng</h3>
+      <h3>Đã có mã phòng?</h3>
+      <p class="card-sub">Nhập mã bạn bè gửi, hoặc mở thẳng link mời.</p>
       <form id="join-code-form" class="search-bar-row" style="margin-top:8px">
         <input type="text" id="join-code-input" placeholder="Nhập mã phòng..." style="flex:1;padding:10px;border-radius:10px;border:1px solid var(--border)" required />
         <button type="submit" class="btn-secondary">Vào phòng</button>
       </form>
+    </div>
     </div>
   `;
 
@@ -1994,6 +2117,7 @@ async function renderGroupPanel(preview = null) {
       });
       state.session = { code: res.code, memberId: res.member.id, guestToken: res.member.guestToken, group: res };
       saveJson(SESSION_KEY, state.session);
+      state.groupGuideCollapsed = true;
       renderGroupPanel();
       showToast("Đã tạo phòng nhóm!");
     } catch (err) {
@@ -2024,11 +2148,21 @@ function askDisplayName(group) {
             Tên hiển thị của bạn
             <input type="text" id="invite-name" minlength="2" maxlength="40" placeholder="VD: Minh K68" required autofocus />
           </label>
-          <p class="card-sub" style="margin:0">Không cần cài app hay tạo tài khoản, nhập tên là vào bình chọn được ngay.</p>
+          <div class="form-grid">
+            <label class="input-field">Bạn đang ở tòa<select id="invite-building">${els.building.innerHTML}</select></label>
+            <label class="input-field">Giờ vào lớp của bạn<input type="datetime-local" id="invite-class" min="${toLocalInput(new Date())}" required /></label>
+          </div>
+          <p class="card-sub" style="margin:0">App dùng tòa và giờ học của bạn để chỉ gợi ý quán mà cả nhóm đều kịp. Không cần cài app hay tạo tài khoản, nhập tên là vào bình chọn được ngay.</p>
           <button type="submit" class="btn-primary btn-lg">Vào phòng bình chọn</button>
         </form>
       </div>
     `;
+    // Máy chưa từng khai báo lịch học thì gợi ý theo phòng, tránh dùng nhầm giờ mặc định làm giới hạn cả nhóm.
+    const hasOwnSchedule = Boolean(loadJson(CLASS_KEY)?.nextClassAt);
+    $("#invite-building").value = hasOwnSchedule ? els.building.value : group.buildingId;
+    $("#invite-class").value = !hasOwnSchedule && Date.parse(group.lunchEndAt) > Date.now()
+      ? toLocalInput(new Date(group.lunchEndAt))
+      : els.nextClass.value;
     els.join.showModal();
     renderIcons();
     let done = false;
@@ -2043,7 +2177,13 @@ function askDisplayName(group) {
     $("#invite-form").onsubmit = (e) => {
       e.preventDefault();
       const name = $("#invite-name").value.trim();
-      if (name.length >= 2) finish(name);
+      if (name.length < 2) return;
+      els.building.value = $("#invite-building").value;
+      els.nextClass.value = $("#invite-class").value;
+      renderClassSlots();
+      savePreferences();
+      refresh().catch(() => {});
+      finish(name);
     };
   });
 }
@@ -2097,13 +2237,26 @@ function savePreferences() {
   saveJson(CLASS_KEY, { building: els.building.value, returnBuilding: els.returnBuilding.value, nextClassAt: els.nextClass.value });
 }
 
-function suggestClass(now, offset) {
-  const today = new Date(now);
-  for (const p of PERIODS) {
+/** Các giờ vào lớp còn lại trong hôm nay, cách hiện tại ít nhất `minGap` phút. */
+function upcomingClasses(now, minGap) {
+  return PERIODS.map((p) => {
     const [h, m] = p.split(":").map(Number);
-    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate(), h, m);
-    if (d.getTime() - now.getTime() > 35 * 60000) return d;
-  }
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m);
+  }).filter((d) => d.getTime() - now.getTime() > minGap * 60000);
+}
+
+/** Danh sách "Vào lớp lúc": các giờ học còn lại hôm nay, cộng "Giờ khác" để tự nhập. */
+function renderClassSlots(custom = false) {
+  const slots = upcomingClasses(new Date(), 10).map((d) => toLocalInput(d));
+  const isCustom = custom || !slots.includes(els.nextClass.value);
+  els.classSlot.innerHTML = slots.map((v) => `<option value="${v}">Tiết ${PERIODS.indexOf(v.slice(11, 16)) + 1} · ${v.slice(11, 16)}</option>`).join("") + '<option value="custom">Giờ khác…</option>';
+  els.classSlot.value = isCustom ? "custom" : els.nextClass.value;
+  $("#custom-class-field").hidden = !isCustom;
+}
+
+function suggestClass(now) {
+  const next = upcomingClasses(now, 35)[0];
+  if (next) return next;
   return new Date(now.getTime() + 90 * 60000);
 }
 

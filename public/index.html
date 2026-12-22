@@ -54,16 +54,11 @@
         <div class="topbar-actions">
           <button id="present-btn" type="button" class="icon-btn present-btn" title="Chế độ trình chiếu: chữ to, nổi bật thông tin chính" aria-label="Bật/tắt chế độ trình chiếu" aria-pressed="false">
             <i data-lucide="presentation" class="icon-sm"></i>
-            <span class="present-btn-label">Trình chiếu</span>
           </button>
           <button id="help-btn" type="button" class="icon-btn" title="Hướng dẫn thao tác" aria-label="Hướng dẫn thao tác">
             <i data-lucide="help-circle" class="icon-sm"></i>
           </button>
-          <div class="countdown-chip" title="Thời gian còn lại trước giờ học">
-            <span class="live-dot"></span>
-            <span id="countdown">--:--</span>
-          </div>
-          <button id="auth-btn" type="button" class="user-chip">
+          <button id="auth-btn" type="button" class="user-chip" title="Tài khoản">
             <span class="user-avatar" id="user-avatar">
               <i data-lucide="user-round" class="icon-xs"></i>
             </span>
@@ -145,28 +140,13 @@
       </section>
 
       <!-- Context Banner -->
-      <section class="context-card" aria-live="polite">
-        <div class="context-info">
-          <p class="eyebrow">
-            <i data-lucide="calendar-days" class="icon-xs"></i>
-            <span>Lịch học tiếp theo</span>
-          </p>
-          <p class="banner-copy" id="banner-copy">Chọn tòa nhà và giờ vào lớp để tính thời gian an toàn.</p>
-        </div>
+      <section class="context-card" aria-label="Giờ học tiếp theo">
+        <div class="context-info" id="banner-copy">Chọn tòa nhà và giờ vào lớp để tính thời gian an toàn.</div>
         <div class="class-pick">
-          <label class="field-compact">
-            <span>Nhà học</span>
-            <select id="building"></select>
-          </label>
-              <label class="field-compact"><span>Tòa học tiếp theo</span><select id="return-building"><option value="">Cùng tòa hiện tại</option></select></label>
-          <label class="field-compact">
-            <span>Giờ vào lớp</span>
-            <input id="next-class" type="datetime-local" />
-          </label>
-          <button id="use-next-gap" type="button" class="btn-soft">
-            <i data-lucide="clock" class="icon-sm"></i>
-            <span>Gợi ý tiết</span>
-          </button>
+          <label class="field-compact"><span>Đang ở</span><select id="building"></select></label>
+          <label class="field-compact"><span>Lớp tiếp theo ở</span><select id="return-building"><option value="">Cùng tòa</option></select></label>
+          <label class="field-compact"><span>Vào lớp lúc</span><select id="class-slot"></select></label>
+          <label class="field-compact" id="custom-class-field" hidden><span>Ngày giờ cụ thể</span><input id="next-class" type="datetime-local" /></label>
         </div>
       </section>
 
@@ -183,24 +163,19 @@
           </button>
           <button id="refresh-live" type="button" class="btn-outline" title="Làm mới tình hình quán">
             <i data-lucide="refresh-cw" class="icon-sm"></i>
-            <span>Live</span>
+            <span>Làm mới</span>
           </button>
         </div>
 
         <div class="quick-chips" role="group" aria-label="Lọc nhanh">
           <button type="button" class="chip active" data-chip="all">Tất cả</button>
-          <button type="button" class="chip" data-chip="fits">Kịp giờ</button>
           <button type="button" class="chip" data-chip="quiet">Vắng khách</button>
           <button type="button" class="chip" data-chip="cheap">Dưới 35k</button>
           <button type="button" class="chip" data-chip="near">Gần nhất</button>
-        </div>
-
-        <div class="list-header">
-          <h2 id="list-title">Quán gợi ý quanh bạn</h2>
           <p class="list-meta" id="list-meta"></p>
         </div>
 
-        <div id="list" class="cards-grid"></div>
+        <div id="list" class="shop-list"></div>
       </section>
 
       <!-- View 2: Rủ bạn bè đặt quán chung -->

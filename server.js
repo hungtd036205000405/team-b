@@ -179,12 +179,12 @@ export function crowdAt(shop, when) {
 }
 
 /** Lý do ngắn giải thích vì sao quán được gợi ý (theo bộ lọc cá nhân). */
-function reasonsFor({ spareMinutes, fits, walk, shop, rating, crowd, maxPrice }) {
+function reasonsFor({ prepMinutes, spareMinutes, fits, walk, shop, rating, crowd, maxPrice }) {
   const reasons = [];
   if (fits) reasons.push(spareMinutes > 60 ? "Dư hơn 1 tiếng trước giờ vào lớp" : `Dư ${spareMinutes}p trước giờ vào lớp`);
   if (walk <= 5) reasons.push(`Gần lớp (đi bộ ${walk}p)`);
   if (shop.avgPrice <= Math.min(35000, maxPrice)) reasons.push("Vừa túi tiền");
-  if (shop.serviceMinutes <= 6) reasons.push(`Lên món nhanh (~${shop.serviceMinutes}p)`);
+  if (prepMinutes <= 5) reasons.push(`Lên món nhanh (~${prepMinutes}p)`);
   if (rating >= 4.5) reasons.push(`Đánh giá ${rating}★`);
   if (crowd?.reliable && ["Vắng", "Ít"].includes(crowd.level)) reasons.push("Đang vắng khách");
   return reasons.slice(0, 3);
@@ -225,11 +225,18 @@ export function safeWindow(nextClassAt, now = new Date()) {
   };
 }
 
-function scoreOf({ walk, wait, shop, maxPrice }) {
+/**
+ * Điểm phù hợp (0–1): 35% đi bộ gần (trung bình lượt đi và về), 25% chờ + lên món nhanh, 20% giá rẻ, 20% đánh giá.
+ * Đánh giá được kéo về 4.0 khi còn ít lượt, để một nhận xét 5 sao không đẩy quán lên đầu.
+ */
+function scoreOf({ view, shop, maxPrice }) {
+  const walk = (view.walkMinutes + view.returnWalkMinutes) / 2;
+  const service = view.waitEstimateMinutes + (view.quickestDish ? view.prepMinutes : shop.serviceMinutes);
   const proximity = 1 - Math.min(walk, 30) / 30;
-  const speed = 1 - Math.min(shop.serviceMinutes + wait, 40) / 40;
+  const speed = 1 - Math.min(service, 40) / 40;
   const budget = shop.avgPrice <= maxPrice ? 1 - shop.avgPrice / Math.max(maxPrice, 1) : 0;
-  const rating = ratingOf(shop) / 5;
+  const stars = shop.reviews.reduce((sum, review) => sum + review.stars, 0);
+  const rating = (stars + 4 * 3) / (shop.reviews.length + 3) / 5;
   return Math.round((0.35 * proximity + 0.25 * speed + 0.2 * budget + 0.2 * rating) * 1000) / 1000;
 }
 
@@ -265,6 +272,7 @@ export function buildRestaurantView(shop, building, windowInfo, filters, when) {
     lng: shop.lng,
     image: shop.image,
     avgPrice: shop.avgPrice,
+    dishes: (shop.menu || []).map((item) => item.name),
     rating,
     reviewCount: shop.reviews.length,
     speed: aspects.speed,
@@ -283,7 +291,7 @@ export function buildRestaurantView(shop, building, windowInfo, filters, when) {
     spareMinutes: margin,
     fits: fitsTime,
     safety: fitsTime ? (margin >= 12 ? "safe" : "tight") : "late",
-    reasons: reasonsFor({ spareMinutes: margin, fits: fitsTime, walk, shop, rating, crowd, maxPrice: filters.maxPrice }),
+    reasons: reasonsFor({ prepMinutes: meal.dish ? meal.prepMinutes : shop.serviceMinutes, spareMinutes: margin, fits: fitsTime, walk, shop, rating, crowd, maxPrice: filters.maxPrice }),
     backBy: back.toISOString(),
     crowd,
     isDemo: Boolean(shop.isDemo),
@@ -323,7 +331,7 @@ export function queryRestaurants(state, params, now = new Date()) {
   const views = [];
   for (const shop of state.restaurants) {
     const view = buildRestaurantView(shop, building, windowInfo, filters, when);
-    view.score = scoreOf({ walk: view.walkMinutes, wait: view.waitEstimateMinutes, shop, maxPrice: filters.maxPrice });
+    view.score = scoreOf({ view, shop, maxPrice: filters.maxPrice });
     const distanceOk = view.distanceMeters <= filters.maxDistanceM;
     const priceOk = view.avgPrice <= filters.maxPrice;
     const ratingOk = view.rating >= filters.minRating;
@@ -359,7 +367,8 @@ function compareSort(a, b, sort) {
   if (sort === "distance") return a.distanceMeters - b.distanceMeters || b.score - a.score;
   if (sort === "price") return a.avgPrice - b.avgPrice || b.score - a.score;
   if (sort === "rating") return b.rating - a.rating || b.score - a.score;
-  return b.score - a.score || a.walkMinutes - b.walkMinutes;
+  // Mặc định: quán "Gợi ý tốt nhất" luôn đứng đầu, để thứ tự danh sách khớp với nhãn.
+  return Number(b.best) - Number(a.best) || b.score - a.score || a.walkMinutes - b.walkMinutes;
 }
 
 function numberOr(value, fallback) {
@@ -370,12 +379,7 @@ function numberOr(value, fallback) {
 export function publicShop(shop, building, windowInfo, when, returnBuilding = building) {
   const filters = { returnBuilding, maxDistanceM: 99999, maxPrice: 99999999, minRating: 0, maxTotalMinutes: 9999 };
   const view = buildRestaurantView(shop, building, windowInfo, filters, when);
-  view.score = scoreOf({
-    walk: view.walkMinutes,
-    wait: view.waitEstimateMinutes,
-    shop,
-    maxPrice: Math.max(shop.avgPrice, 1)
-  });
+  view.score = scoreOf({ view, shop, maxPrice: Math.max(shop.avgPrice, 1) });
   const reviews = [...shop.reviews].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const source = shop.source || SOURCE_BY_ID.get(shop.id) || null;
   return { ...view, menu: shop.menu, reviews, sourceNote: source ? SOURCE_NOTES[source] : null };
@@ -493,9 +497,19 @@ function groupCandidates(state, group, now = new Date()) {
     return { ...shop, best: false, marginMinutes, spareMinutes: marginMinutes, safety: marginMinutes >= 12 ? "safe" : "tight", distanceMeters, totalMinutes,
       score: views.reduce((sum, item) => sum + item.score, 0) / views.length,
       recommendationReason: `Phù hợp ${members.length} thành viên đã khai báo, dư ít nhất ${marginMinutes} phút` };
-  }).sort((a,b) => b.score-a.score || a.distanceMeters-b.distanceMeters);
+  });
   rankForBest(candidates).slice(0,3).forEach(shop => { shop.best = true; });
-  return candidates;
+  return candidates.sort((a, b) => compareSort(a, b, "score"));
+}
+
+/** Bảng phiếu kèm cờ eligible: quán còn hợp với mọi thành viên lúc này. Quán chốt được luôn là dòng eligible đầu tiên. */
+function groupTally(state, group, candidates = groupCandidates(state, group)) {
+  const building = BUILDINGS.find((item) => item.id === group.buildingId) || BUILDINGS[0];
+  const limited = group.status === "open" && group.members.some((member) => member.preferences);
+  const allowed = new Set(candidates.map((shop) => shop.id));
+  return tallyVotes(group, state.restaurants, building)
+    .map((row) => ({ ...row, eligible: !limited || allowed.has(row.restaurantId) }))
+    .sort((a, b) => Number(b.eligible) - Number(a.eligible));
 }
 
 function publicMember(member) {
@@ -505,7 +519,8 @@ function publicMember(member) {
 
 function groupPayload(state, group) {
   const building = BUILDINGS.find((item) => item.id === group.buildingId) || BUILDINGS[0];
-  const tally = tallyVotes(group, state.restaurants, building);
+  const recommendations = groupCandidates(state, group);
+  const tally = groupTally(state, group, recommendations);
   const winner = group.winnerId
     ? state.restaurants.find((item) => item.id === group.winnerId) || null
     : null;
@@ -522,7 +537,7 @@ function groupPayload(state, group) {
     votingClosed: Boolean(group.voteDeadline && Date.parse(group.voteDeadline) <= Date.now()),
     lunchStartAt: group.lunchStartAt || null,
     lunchEndAt: group.lunchEndAt || null,
-    recommendations: groupCandidates(state, group),
+    recommendations,
     votes: group.votes,
     tally,
     winner: winner
@@ -1126,10 +1141,12 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         const { user } = await getCurrentUser(req);
         if (memberFor(group, user, body)?.id !== group.hostId) return send(res, 403, { error: "Chỉ trưởng nhóm được chốt quán." });
         if (group.status === "confirmed") return send(res, 200, groupPayload(state, group));
-        const building = BUILDINGS.find((item) => item.id === group.buildingId) || BUILDINGS[0];
-        const candidates = group.members.some(m => m.preferences) ? new Set(groupCandidates(state, group).map(shop => shop.id)) : null;
-        const winner = tallyVotes(group, state.restaurants, building).find(row => !candidates || candidates.has(row.restaurantId));
-        if (!winner) return send(res, 400, { error: "Chưa có phiếu để chốt." });
+        const tally = groupTally(state, group);
+        if (!tally.length) return send(res, 400, { error: "Chưa có phiếu để chốt." });
+        const winner = tally.find((row) => row.eligible);
+        if (!winner) {
+          return send(res, 409, { error: "Các quán đã được bình chọn không còn kịp giờ hoặc không hợp điều kiện của cả nhóm. Hãy gia hạn và bình chọn lại." });
+        }
         group.status = "confirmed";
         group.winnerId = winner.restaurantId;
         await saveGroup(group);
@@ -1165,6 +1182,20 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         await saveGroup(group);
         return send(res, 200, groupPayload(state, group));
       }
+      const leaveMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/leave$/);
+      if (leaveMatch && req.method === "POST") {
+        const group = await findGroup(leaveMatch[1]);
+        if (!group) return notFound(res);
+        const { user } = await getCurrentUser(req);
+        const member = memberFor(group, user, await readBody(req));
+        if (!member) return send(res, 403, { error: "Bạn chưa ở trong phòng." });
+        if (group.status !== "open") return send(res, 200, groupPayload(state, group));
+        if (member.id === group.hostId) return send(res, 409, { error: "Trưởng nhóm cần chốt quán trước khi rời phòng." });
+        group.members = group.members.filter((item) => item.id !== member.id);
+        group.votes = group.votes.filter((vote) => vote.memberId !== member.id);
+        await saveGroup(group);
+        return send(res, 200, groupPayload(state, group));
+      }
       const deadlineMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/deadline$/);
       if (deadlineMatch && req.method === "PATCH") {
         const group = await findGroup(deadlineMatch[1]);
@@ -1188,7 +1219,7 @@ export function createRequestHandler(state = loadStore(), options = {}) {
   const groupWrites = new Map();
   return async (req, res) => {
     const pathname = new URL(req.url, "http://localhost").pathname;
-    const match = pathname.match(/^\/api\/groups\/([^/]+)\/(join|votes|confirm|preferences|deadline)$/);
+    const match = pathname.match(/^\/api\/groups\/([^/]+)\/(join|votes|confirm|preferences|deadline|leave)$/);
     if (!match || !["POST", "PATCH"].includes(req.method)) return handle(req, res);
     const key = match[1];
     const previous = groupWrites.get(key) || Promise.resolve();

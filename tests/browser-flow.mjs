@@ -28,6 +28,7 @@ try {
   await wait(page, "#list .card");
   const later = new Date(Date.now() + 175 * 60000);
   const local = new Date(later.getTime() - later.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  await page.locator("#class-slot").selectOption("custom");
   await page.locator("#next-class").fill(local);
   await page.locator("#next-class").dispatchEvent("change");
   await page.locator("#return-building").selectOption("C1");
@@ -83,7 +84,16 @@ try {
   await guestPage.locator("[data-vote]:not([data-unvote])").first().click();
   await guestPage.waitForFunction(() => document.querySelectorAll("[data-unvote]").length === 2);
   await page.waitForFunction(() => document.querySelector(".member-chips")?.textContent.includes("Guest Mobile"));
-  await page.waitForFunction(() => document.querySelector(".vote-kpi-grid")?.textContent.includes("2"));
+  await page.waitForFunction(() => document.querySelector(".vote-progress")?.textContent.includes("1/2 người đã bình chọn") && document.querySelectorAll(".vote-rank-card").length === 2);
+  // Trưởng nhóm chưa chọn: phải hỏi lại trước khi chốt, và "Đợi thêm" thì phòng vẫn mở.
+  await page.locator("#confirm-group").click();
+  await page.locator("#confirm-wait").click();
+  assert.equal(await page.locator("#confirm-anyway").count(), 0);
+  assert.equal(state.groups[0].status, "open");
+  // Đổi tòa ở khung giờ học thì phòng nhận ngay, không cần bấm áp dụng.
+  await page.locator("#return-building").selectOption("D9");
+  await page.waitForFunction(() => document.querySelector("#toast")?.textContent.includes("Đã cập nhật giờ học"));
+  assert.equal(state.groups[0].members[0].preferences.returnBuilding, "D9");
   state.groups[0].voteDeadline = new Date(Date.now() - 1000).toISOString();
   await page.waitForFunction(() => document.querySelector("#group-panel")?.textContent.includes("Đã hết hạn"));
   await page.waitForFunction(() => document.querySelector("#toast")?.textContent.includes("Đã hết hạn bình chọn"));
