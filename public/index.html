@@ -13,6 +13,17 @@
     <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js" defer></script>
   </head>
   <body>
+    <div class="iphone-status-bar" aria-hidden="true">
+      <span class="iphone-time">9:41</span>
+      <span class="dynamic-island">
+        <span class="dynamic-island-cam"></span>
+      </span>
+      <span class="iphone-indicators">
+        <span class="iphone-signal"><i></i><i></i><i></i><i></i></span>
+        <span class="iphone-battery"><i></i></span>
+      </span>
+    </div>
+
     <!-- Minimalist Splash / Session Restore Screen -->
     <div id="app-splash" class="app-splash">
       <div class="splash-card">
@@ -254,6 +265,7 @@
     <!-- Modals -->
     <dialog id="detail" class="sheet-modal"></dialog>
     <dialog id="status-modal" class="sheet-modal"></dialog>
+    <dialog id="review-modal" class="sheet-modal"></dialog>
     <dialog id="auth-modal" class="sheet-modal"></dialog>
     <dialog id="forgot-modal" class="sheet-modal"></dialog>
     <div id="guide-modal" class="tour-overlay" popover="manual" aria-label="Hướng dẫn sử dụng">
