@@ -3,6 +3,33 @@ const PERIODS = ["06:45", "07:30", "08:25", "09:20", "10:15", "11:00", "12:30", 
 const FILTER_KEY = "team-b-filters";
 const CLASS_KEY = "team-b-class";
 const SESSION_KEY = "team-b-session";
+const MY_GROUPS_KEY = "team-b-my-groups";
+
+function loadMyGroups() {
+  const list = loadJson(MY_GROUPS_KEY, []);
+  return Array.isArray(list) ? list : [];
+}
+
+function rememberMyGroup(group, member) {
+  if (!group?.code) return;
+  const current = loadMyGroups().filter((item) => item.code !== group.code);
+  current.unshift({
+    code: group.code,
+    name: group.name,
+    status: group.status,
+    lunchStart: group.lunchStart || "11:30",
+    lunchEnd: group.lunchEnd || "13:00",
+    memberCount: group.members?.length || 1,
+    memberId: member?.id || null,
+    guestToken: member?.guestToken || null
+  });
+  saveJson(MY_GROUPS_KEY, current.slice(0, 20));
+}
+
+function forgetMyGroup(code) {
+  if (!code) return;
+  saveJson(MY_GROUPS_KEY, loadMyGroups().filter((item) => item.code !== code));
+}
 const THEME_KEY = "team-b-theme";
 const LANG_KEY = "team-b-lang";
 const GUIDE_KEY = "team-b-tour-v2-seen";
@@ -1203,6 +1230,142 @@ function openReviewModal(shop, onSuccess) {
   };
 }
 
+async function openVoteFromDetailModal(shop) {
+  els.statusModal.innerHTML = `
+    <div class="modal-content">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow"><i data-lucide="vote" class="icon-xs"></i> Bình chọn cho nhóm</p>
+          <h3>${escapeHtml(shop.name)}</h3>
+        </div>
+        <button type="button" class="icon-btn" id="close-vote-modal"><i data-lucide="x" class="icon-sm"></i></button>
+      </div>
+      <div id="vote-modal-body"><p class="card-sub">Đang tải danh sách nhóm của bạn...</p></div>
+    </div>
+  `;
+  els.statusModal.showModal();
+  renderIcons();
+  $("#close-vote-modal").onclick = () => els.statusModal.close();
+
+  const savedList = loadMyGroups();
+  const merged = new Map();
+  if (state.user) {
+    try {
+      const mineRes = await api("/api/groups/mine");
+      for (const item of mineRes.groups || []) {
+        merged.set(item.code, {
+          code: item.code,
+          memberId: item.member?.id || null,
+          guestToken: item.member?.guestToken || null
+        });
+      }
+    } catch {}
+  }
+  for (const item of savedList) {
+    if (!merged.has(item.code)) {
+      merged.set(item.code, {
+        code: item.code,
+        memberId: item.memberId || null,
+        guestToken: item.guestToken || null
+      });
+    }
+  }
+  if (state.session?.code && !merged.has(state.session.code)) {
+    merged.set(state.session.code, {
+      code: state.session.code,
+      memberId: state.session.memberId || null,
+      guestToken: state.session.guestToken || null
+    });
+  }
+
+  const entries = [...merged.values()];
+  const fetched = await Promise.allSettled(entries.map((e) => api(`/api/groups/${e.code}`)));
+  const openGroups = [];
+  fetched.forEach((res, idx) => {
+    if (res.status !== "fulfilled" || !res.value || res.value.status !== "open") return;
+    const g = res.value;
+    const entry = entries[idx];
+    const matched = state.user ? g.members?.find((m) => m.userId === state.user.id) : null;
+    const memberId = matched?.id || entry.memberId;
+    if (!memberId && !entry.guestToken) return;
+    openGroups.push({ group: g, memberId, guestToken: entry.guestToken || null });
+  });
+
+  const bodyEl = $("#vote-modal-body");
+  if (!bodyEl) return;
+  if (!openGroups.length) {
+    bodyEl.innerHTML = `
+      <div class="my-groups-empty">
+        <p class="card-sub">Bạn chưa có phòng nhóm nào đang bình chọn.</p>
+        <button type="button" class="btn-primary" id="vote-go-group">Đi tới Nhóm ăn</button>
+      </div>
+    `;
+    $("#vote-go-group").onclick = () => {
+      els.statusModal.close();
+      els.detail.close();
+      switchTab("group");
+    };
+    return;
+  }
+
+  function renderRows() {
+    bodyEl.innerHTML = `
+      <div class="members-modal-list">
+        ${openGroups.map(({ group: g, memberId }) => {
+          const myVote = g.votes.find((v) => v.memberId === memberId);
+          const ids = new Set(myVote?.restaurantIds || []);
+          const isVoted = ids.has(shop.id);
+          return `
+            <div class="vote-group-row">
+              <div class="vote-group-info">
+                <strong>${escapeHtml(g.name)}</strong>
+                <span class="card-sub">Mã ${escapeHtml(g.code)} · ${g.members.length} thành viên</span>
+              </div>
+              <button type="button" class="${isVoted ? "btn-secondary" : "btn-vote"}" data-pick-group="${escapeHtml(g.code)}">
+                <i data-lucide="${isVoted ? "check" : "vote"}" class="icon-xs"></i>
+                <span>${isVoted ? "Đã chọn" : "Bình chọn"}</span>
+              </button>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+    renderIcons();
+    bodyEl.querySelectorAll("[data-pick-group]").forEach((btn) => {
+      btn.onclick = async () => {
+        const item = openGroups.find((x) => x.group.code === btn.dataset.pickGroup);
+        if (!item || btn.disabled) return;
+        btn.disabled = true;
+        const g = item.group;
+        const myVote = g.votes.find((v) => v.memberId === item.memberId);
+        const ids = new Set(myVote?.restaurantIds || []);
+        const isVoted = ids.has(shop.id);
+        const nextIds = isVoted ? [...ids].filter((id) => id !== shop.id) : [...ids, shop.id];
+        try {
+          const creds = item.guestToken ? { guestToken: item.guestToken } : { memberId: item.memberId };
+          const updated = await api(`/api/groups/${g.code}/votes`, {
+            method: "POST",
+            body: JSON.stringify({ ...creds, restaurantIds: nextIds })
+          });
+          item.group = updated;
+          if (state.session?.code === g.code) {
+            state.session.group = updated;
+            saveJson(SESSION_KEY, state.session);
+            if (state.tab === "group") renderGroupPanel();
+          }
+          renderRows();
+          showToast(isVoted ? `Đã bỏ chọn ở nhóm ${g.name}` : `Đã bình chọn cho nhóm ${g.name}!`);
+        } catch (err) {
+          showToast(err.message);
+        } finally {
+          btn.disabled = false;
+        }
+      };
+    });
+  }
+  renderRows();
+}
+
 async function openDetail(id, showSpeedReviews = false, preview = false) {
   const params = new URLSearchParams({
     building: els.building.value || "D9",
@@ -1232,10 +1395,11 @@ async function openDetail(id, showSpeedReviews = false, preview = false) {
         <img src="${escapeHtml(shop.image)}" alt="${escapeHtml(shop.name)}" />
       </button>
 
-      <div class="detail-actions-3">
+      <div class="detail-actions-4">
         <a class="btn-secondary" href="${escapeHtml(shop.mapsUrl)}" target="_blank" rel="noopener"><i data-lucide="map-pin" class="icon-xs"></i> Chỉ đường</a>
         <button type="button" class="btn-primary" id="detail-report-status"><i data-lucide="activity" class="icon-xs"></i> Báo tình hình</button>
         <button type="button" class="btn-secondary" id="detail-open-review"><i data-lucide="star" class="icon-xs"></i> Đánh giá</button>
+        <button type="button" class="btn-secondary" id="detail-open-vote"><i data-lucide="vote" class="icon-xs"></i> Bình chọn</button>
       </div>
 
       <div class="menu-section-head">
@@ -1311,6 +1475,9 @@ async function openDetail(id, showSpeedReviews = false, preview = false) {
       shop.reviews.unshift(newReview);
       renderReviewArea();
     });
+  };
+  $("#detail-open-vote").onclick = () => {
+    openVoteFromDetailModal(shop);
   };
   const menuPhotoInput = $("#menu-photo-input");
   $("#detail-upload-menu").onclick = () => {
@@ -2037,7 +2204,10 @@ function renderWinner(g, shop) {
         <p>${escapeHtml(g.winner.address)}</p>
         ${shop ? `<p>${shop.walkMinutes} phút đi bộ · ~${formatPrice(shop.avgPrice)} · về lớp còn dư ${shop.spareMinutes} phút</p>` : ""}
       </div>
-      <a class="btn-primary btn-lg" href="${escapeHtml(g.winner.mapsUrl)}" target="_blank" rel="noopener"><i data-lucide="map-pin" class="icon-sm"></i> Chỉ đường</a>
+      <div class="winner-actions">
+        <a class="btn-primary" href="${escapeHtml(g.winner.mapsUrl)}" target="_blank" rel="noopener"><i data-lucide="map-pin" class="icon-sm"></i> Chỉ đường</a>
+        <button type="button" class="btn-secondary" id="finish-meal-btn"><i data-lucide="check-circle-2" class="icon-sm"></i> Ăn xong</button>
+      </div>
     </div>`;
 }
 
@@ -2077,33 +2247,50 @@ async function renderGroupPanel(preview = null) {
     const expired = Boolean(g.votingClosed || (deadlineMs && deadlineMs <= Date.now()));
     const canVote = g.status === "open" && !expired;
     const needsConfirmAsk = canVote && unvotedNames.length > 0;
-    const activeStep = g.status === "confirmed" ? 5 : myChoiceIds.size ? 4 : g.members.length > 1 ? 3 : 2;
+    const roomInitial = (String(g.name || "N").trim()[0] || "N").toUpperCase();
+    syncScheduleCard();
 
+    const showMembers = Boolean(state.showRoomMembers);
     els.groupPanel.innerHTML = `
-      ${renderGroupStepper(activeStep, isHost)}
-      ${g.winner ? renderWinner(g, shops.find((s) => s.id === g.winner.id)) : ""}
-      <div class="panel-card">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
-          <div>
-            <p class="eyebrow"><i data-lucide="users" class="icon-xs"></i> Phòng nhóm · Mã ${escapeHtml(g.code)} · ${g.status === "confirmed" ? "Đã chốt" : "Đang bình chọn"}</p>
-            <h2 style="margin-top:4px">${escapeHtml(g.name)}</h2>
-            <p class="card-sub" style="margin:2px 0 0"><i data-lucide="utensils" class="icon-xs"></i> Khung giờ ăn ${escapeHtml(g.lunchStart || "11:30")}–${escapeHtml(g.lunchEnd || "13:00")} · Xuất phát từ ${escapeHtml(state.buildings.find((b) => b.id === g.buildingId)?.name || g.buildingId || "")}</p>
+      ${!preview ? `
+        <div class="room-top-bar">
+          <button type="button" class="btn-back-bar" id="back-my-groups">
+            <i data-lucide="arrow-left" class="icon-sm"></i>
+            <span>Nhóm của tôi</span>
+          </button>
+        </div>
+      ` : ""}
+      <div class="panel-card room-chat-header">
+        <div class="room-chat-top">
+          <div class="room-chat-avatar" aria-hidden="true">${escapeHtml(roomInitial)}</div>
+          <div class="room-chat-title">
+            <div class="room-chat-name-row">
+              <h2>${escapeHtml(g.name)}</h2>
+              <span class="badge ${g.status === "confirmed" ? "safe" : "best"}">${g.status === "confirmed" ? "Đã chốt" : "Đang bình chọn"}</span>
+            </div>
+            <p class="card-sub room-chat-sub">Mã ${escapeHtml(g.code)} · ${g.members.length} thành viên</p>
           </div>
-          <div style="display:flex;gap:8px">
-            <button type="button" class="btn-primary" id="copy-invite"><i data-lucide="share-2" class="icon-sm"></i> Sao chép link mời</button>
-            <button type="button" class="btn-secondary" id="leave-group">Rời phòng</button>
-          </div>
+        </div>
+        <div class="room-action-grid">
+          <button type="button" class="room-action-btn" id="toggle-members">
+            <i data-lucide="users" class="icon-xs"></i>
+            <span>Xem thành viên</span>
+          </button>
+          <button type="button" class="room-action-btn" id="copy-code">
+            <i data-lucide="copy" class="icon-xs"></i>
+            <span>Sao chép mã mời</span>
+          </button>
+          <button type="button" class="room-action-btn is-primary" id="copy-invite">
+            <i data-lucide="share-2" class="icon-xs"></i>
+            <span>Sao chép link mời</span>
+          </button>
+          <button type="button" class="room-action-btn is-danger" id="leave-group">
+            <i data-lucide="log-out" class="icon-xs"></i>
+            <span>Rời phòng</span>
+          </button>
         </div>
 
-        <div class="member-chips" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px">
-          ${g.members.map((m) => {
-            const hasVoted = votedMemberIds.has(m.id);
-            return `<span class="stat-pill" style="${hasVoted ? "background:var(--primary-soft);color:var(--primary);border:1px solid var(--primary-border)" : ""}">
-              <i data-lucide="${hasVoted ? "check" : "clock"}" class="icon-xs"></i>
-              ${escapeHtml(m.name)}${m.id === g.hostId ? " (Chủ phòng)" : ""}${memberSchedule(m)}
-            </span>`;
-          }).join("")}
-        </div>
+        <div class="member-chips" hidden>${g.members.map((m) => escapeHtml(m.name)).join(", ")}</div>
         ${g.status === "open" && deadlineMs ? `
           <div class="deadline-box ${expired ? "is-expired" : ""}" id="deadline-box" data-deadline="${deadlineMs}">
             ${deadlineText(deadlineMs, isHost)}
@@ -2117,8 +2304,9 @@ async function renderGroupPanel(preview = null) {
           </div>
         </details>` : ""}
       </div>
+      ${g.winner ? renderWinner(g, shops.find((s) => s.id === g.winner.id)) : ""}
 
-      <div class="room-grid ${g.status === "confirmed" ? "is-done" : ""}">
+      ${g.status === "confirmed" ? "" : `<div class="room-grid">
       <div class="panel-card room-results">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap">
           <h3 style="margin:0"><span class="live-dot"></span> Kết quả bình chọn</h3>
@@ -2183,61 +2371,211 @@ async function renderGroupPanel(preview = null) {
       </div>
 
       ${g.status === "confirmed" ? "" : `<div class="panel-card room-shops">
-        <h3>Chọn quán (${shops.length} quán cả nhóm đều kịp)</h3>
+        <h3>Chọn quán</h3>
         <p class="card-sub">Chọn được nhiều quán, đổi phiếu thoải mái trước khi chốt. Bấm tên quán để xem món.</p>
-        ${!shops.length ? '<p class="card-sub">Chưa có quán phù hợp cho cả nhóm. Hãy thống nhất nới điều kiện hoặc cập nhật thời gian ăn.</p>' : ""}
-        <div class="vote-list">
-          ${visibleShops.map((s) => {
-            const isMine = myChoiceIds.has(s.id);
-            return `
-              <div class="vote-item" style="${isMine ? "border-color:var(--primary);background:var(--primary-soft)" : ""}">
-                <div style="display:flex;align-items:center;gap:10px;min-width:0">
-                  <img src="${escapeHtml(s.image)}" alt="${escapeHtml(s.name)}" style="width:48px;height:48px;border-radius:8px;object-fit:cover;flex-shrink:0" />
-                  <div style="min-width:0">
-                    <button type="button" class="shop-name-btn" data-room-detail="${s.id}">${escapeHtml(s.name)}</button> ${s.best ? `<span class="badge best small">Gợi ý tốt nhất${hasGroupPrefs ? " cho nhóm" : ""}</span>` : ""}
-                    <div class="card-sub vote-facts"><span class="badge ${s.safety} small">${safetyText(s)}</span><span>${s.walkMinutes}p đi bộ · ~${formatPrice(s.avgPrice)} · ★ ${s.rating}</span></div>
-                  </div>
-                </div>
-                ${canVote ? `
-                  <button type="button" class="${isMine ? "btn-secondary" : "btn-vote"}" data-vote="${s.id}" ${isMine ? 'data-unvote="1"' : ""}>
-                    <i data-lucide="${isMine ? "x" : "vote"}" class="icon-sm"></i>
-                    <span>${isMine ? "Bỏ chọn" : "Bình chọn"}</span>
-                  </button>
-                ` : ""}
-              </div>
-            `;
-          }).join("")}
+        <div class="room-search-wrap">
+          <i data-lucide="search" class="icon-sm room-search-icon"></i>
+          <input id="room-shop-search" class="room-search-input" type="text" value="${escapeHtml(state.roomSearch || "")}" placeholder="Tìm tên quán, món ăn hoặc đường..." autocomplete="off" />
+          <button type="button" id="room-shop-clear" class="room-search-clear" aria-label="Xóa từ khóa" ${state.roomSearch ? "" : "hidden"}>
+            <i data-lucide="x" class="icon-xs"></i>
+          </button>
         </div>
-        ${visibleShops.length < shops.length ? `<button type="button" class="btn-outline show-more" id="show-all-shops">Xem thêm ${shops.length - visibleShops.length} quán</button>` : ""}
+        <div class="vote-list" id="room-vote-list"></div>
+        <div id="room-show-more-wrap"></div>
       </div>`}
-      </div>
+      </div>`}
     `;
+
+    function renderRoomShopList() {
+      const listEl = $("#room-vote-list");
+      const moreEl = $("#room-show-more-wrap");
+      if (!listEl) return;
+      const query = plainText((state.roomSearch || "").trim());
+      const pool = [...shops];
+      for (const item of state.result?.restaurants || []) {
+        if (!pool.some((p) => p.id === item.id)) pool.push(item);
+      }
+      const listToShow = query
+        ? pool.filter((s) => plainText([s.name, s.category, s.address, ...(s.dishes || [])].join(" ")).includes(query))
+        : visibleShops;
+
+      if (!listToShow.length) {
+        listEl.innerHTML = `<p class="card-sub">Không tìm thấy quán phù hợp.</p>`;
+      } else {
+        listEl.innerHTML = listToShow.map((s) => {
+          const isMine = myChoiceIds.has(s.id);
+          return `
+            <div class="room-shop-card ${isMine ? "is-selected" : ""}">
+              <div class="room-shop-main">
+                <img class="room-shop-img" src="${escapeHtml(s.image)}" alt="${escapeHtml(s.name)}" loading="lazy" />
+                <div class="room-shop-info">
+                  <button type="button" class="room-shop-name" data-room-detail="${s.id}">${escapeHtml(s.name)}</button>
+                  <div class="room-shop-meta">
+                    <span>${s.walkMinutes}p đi bộ</span>
+                    <span>·</span>
+                    <span>~${formatPrice(s.avgPrice)}</span>
+                    <span>·</span>
+                    <span>★ ${s.rating || "–"}</span>
+                  </div>
+                  ${s.address ? `<p class="room-shop-addr">${escapeHtml(s.address)}</p>` : ""}
+                </div>
+              </div>
+              ${canVote ? `
+                <button type="button" class="${isMine ? "btn-secondary" : "btn-vote"} room-vote-btn" data-vote="${s.id}" ${isMine ? 'data-unvote="1"' : ""}>
+                  <i data-lucide="${isMine ? "check" : "vote"}" class="icon-sm"></i>
+                  <span>${isMine ? "Đã chọn (Bỏ chọn)" : "Bình chọn"}</span>
+                </button>
+              ` : ""}
+            </div>
+          `;
+        }).join("");
+      }
+
+      if (moreEl) {
+        moreEl.innerHTML = !query && visibleShops.length < shops.length
+          ? `<button type="button" class="btn-outline show-more" id="show-all-shops">Xem thêm ${shops.length - visibleShops.length} quán</button>`
+          : "";
+        if ($("#show-all-shops")) {
+          $("#show-all-shops").onclick = () => { state.showAllShops = true; renderRoomShopList(); };
+        }
+      }
+
+      listEl.querySelectorAll("[data-room-detail]").forEach((btn) => {
+        btn.onclick = () => openDetail(btn.dataset.roomDetail).catch((err) => showToast(err.message));
+      });
+      listEl.querySelectorAll("[data-vote]").forEach((btn) => {
+        btn.onclick = async () => {
+          if (btn.disabled) return;
+          btn.disabled = true;
+          const isUnvote = btn.dataset.unvote === "1";
+          const prevGroup = structuredClone(state.session.group);
+          try {
+            const updated = await api(`/api/groups/${g.code}/votes`, {
+              method: "POST",
+              body: JSON.stringify({
+                ...memberCredentials(),
+                restaurantIds: isUnvote ? [...myChoiceIds].filter(id => id !== btn.dataset.vote) : [...myChoiceIds, btn.dataset.vote]
+              })
+            });
+            state.session.group = updated;
+            saveJson(SESSION_KEY, state.session);
+            renderGroupPanel();
+            showToast(isUnvote ? "Đã rút phiếu bình chọn" : "Đã ghi nhận phiếu bầu!");
+          } catch (err) {
+            state.session.group = prevGroup;
+            showToast(err.message);
+            renderGroupPanel();
+          }
+        };
+      });
+      renderIcons();
+    }
+
+    renderRoomShopList();
+    if ($("#room-shop-search")) {
+      const searchInput = $("#room-shop-search");
+      const clearBtn = $("#room-shop-clear");
+      searchInput.oninput = (e) => {
+        state.roomSearch = e.target.value;
+        if (clearBtn) clearBtn.hidden = !state.roomSearch;
+        renderRoomShopList();
+      };
+      if (clearBtn) {
+        clearBtn.onclick = () => {
+          state.roomSearch = "";
+          searchInput.value = "";
+          clearBtn.hidden = true;
+          renderRoomShopList();
+          searchInput.focus();
+        };
+      }
+    }
 
     syncScheduleCard();
     renderIcons();
     if (preview) return;
-    els.groupPanel.querySelectorAll("[data-room-detail]").forEach((btn) => {
-      btn.onclick = () => openDetail(btn.dataset.roomDetail).catch((err) => showToast(err.message));
-    });
     if ($("#toggle-group-guide")) {
       $("#toggle-group-guide").onclick = () => {
         state.groupGuideCollapsed = !state.groupGuideCollapsed;
         renderGroupPanel();
       };
     }
-
-    if ($("#show-all-shops")) $("#show-all-shops").onclick = () => { state.showAllShops = true; renderGroupPanel(); };
     if ($(".room-settings")) $(".room-settings").ontoggle = (e) => { state.roomSettingsOpen = e.target.open; syncScheduleCard(); };
+    $("#toggle-members").onclick = () => {
+      els.statusModal.innerHTML = `
+        <div class="modal-content">
+          <div class="modal-head">
+            <div>
+              <p class="eyebrow"><i data-lucide="users" class="icon-xs"></i> Phòng ${escapeHtml(g.name)}</p>
+              <h3>Thành viên (${g.members.length})</h3>
+            </div>
+            <button type="button" class="icon-btn" id="close-members-modal"><i data-lucide="x" class="icon-sm"></i></button>
+          </div>
+          <div class="members-modal-list">
+            ${g.members.map((m) => `
+              <div class="member-modal-row">
+                ${reviewAvatar(m.name)}
+                <span class="member-modal-name">${escapeHtml(m.name)}</span>
+                ${m.id === g.hostId ? `<span class="badge safe">Chủ phòng</span>` : ""}
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+      els.statusModal.showModal();
+      renderIcons();
+      $("#close-members-modal").onclick = () => els.statusModal.close();
+    };
+    $("#copy-code").onclick = async () => {
+      await navigator.clipboard.writeText(g.code);
+      showToast(`Đã sao chép mã phòng: ${g.code}`);
+    };
     $("#copy-invite").onclick = async () => {
       await navigator.clipboard.writeText(inviteUrl);
       showToast("Đã sao chép link mời bạn bè!");
     };
+    if ($("#finish-meal-btn")) {
+      $("#finish-meal-btn").onclick = async () => {
+        const btn = $("#finish-meal-btn");
+        const prevHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.textContent = "Đang đặt lại...";
+        try {
+          const updated = await api(`/api/groups/${g.code}/reset`, {
+            method: "POST",
+            body: JSON.stringify(memberCredentials())
+          });
+          state.session.group = updated;
+          saveJson(SESSION_KEY, state.session);
+          rememberMyGroup(updated, { id: session.memberId, guestToken: session.guestToken });
+          renderGroupPanel();
+          showToast("Đã hoàn thành bữa ăn! Bắt đầu bình chọn mới.");
+        } catch (err) {
+          showToast(err.message === "Không tìm thấy" ? "Cần khởi động lại server (Ctrl+C rồi npm start) để dùng nút này." : err.message);
+        } finally {
+          if (document.body.contains(btn)) {
+            btn.disabled = false;
+            btn.innerHTML = prevHtml;
+            renderIcons();
+          }
+        }
+      };
+    }
+    if ($("#back-my-groups")) {
+      $("#back-my-groups").onclick = () => {
+        state.session = {};
+        saveJson(SESSION_KEY, state.session);
+        state.groupSubTab = "mine";
+        renderGroupPanel();
+      };
+    }
     $("#leave-group").onclick = async () => {
       if (!isHost && g.status === "open") {
         try {
           await api(`/api/groups/${g.code}/leave`, { method: "POST", body: JSON.stringify(memberCredentials()) });
         } catch (err) { showToast(err.message); return; }
       }
+      if (!isHost) forgetMyGroup(g.code);
       state.session = {};
       saveJson(SESSION_KEY, state.session);
       if (state.user) renderGroupPanel(); else switchTab("explore");
@@ -2282,75 +2620,139 @@ async function renderGroupPanel(preview = null) {
       if ($("#confirm-anyway")) $("#confirm-anyway").onclick = confirmGroup;
       if ($("#confirm-wait")) $("#confirm-wait").onclick = () => { state.confirmAsk = null; renderGroupPanel(); };
     }
-    els.groupPanel.querySelectorAll("[data-vote]").forEach((btn) => {
-      btn.onclick = async () => {
-        if (btn.disabled) return;
-        btn.disabled = true;
-        const isUnvote = btn.dataset.unvote === "1";
-        const prevGroup = structuredClone(state.session.group);
-        try {
-          const updated = await api(`/api/groups/${g.code}/votes`, {
-            method: "POST",
-            body: JSON.stringify({
-              ...memberCredentials(),
-              restaurantIds: isUnvote ? [...myChoiceIds].filter(id => id !== btn.dataset.vote) : [...myChoiceIds, btn.dataset.vote]
-            })
-          });
-          state.session.group = updated;
-          saveJson(SESSION_KEY, state.session);
-          renderGroupPanel();
-          showToast(isUnvote ? "Đã rút phiếu bình chọn" : "Đã ghi nhận phiếu bầu!");
-        } catch (err) {
-          state.session.group = prevGroup;
-          showToast(err.message);
-          renderGroupPanel();
-        }
-      };
-    });
     return;
   }
 
   syncScheduleCard();
+  const subTab = state.groupSubTab === "mine" ? "mine" : "create";
+  let myGroups = loadMyGroups();
+  if (!preview && state.user) {
+    try {
+      const mineRes = await api("/api/groups/mine");
+      const merged = new Map();
+      for (const item of mineRes.groups || []) {
+        merged.set(item.code, {
+          code: item.code,
+          name: item.name,
+          status: item.status,
+          lunchStart: item.lunchStart,
+          lunchEnd: item.lunchEnd,
+          memberCount: item.memberCount,
+          memberId: item.member?.id || null,
+          guestToken: item.member?.guestToken || null
+        });
+      }
+      for (const localItem of myGroups) {
+        if (!merged.has(localItem.code)) merged.set(localItem.code, localItem);
+      }
+      myGroups = [...merged.values()];
+    } catch {}
+  }
+
   els.groupPanel.innerHTML = `
+    <div class="group-subtabs" role="tablist" aria-label="Chế độ nhóm">
+      <button type="button" class="group-subtab ${subTab === "create" ? "active" : ""}" id="tab-group-create">
+        <i data-lucide="plus-circle" class="icon-xs"></i> Tạo / Vào phòng
+      </button>
+      <button type="button" class="group-subtab ${subTab === "mine" ? "active" : ""}" id="tab-group-mine">
+        <i data-lucide="folder-heart" class="icon-xs"></i> Nhóm của tôi ${myGroups.length ? `<span class="review-count-badge">${myGroups.length}</span>` : ""}
+      </button>
+    </div>
+    ${subTab === "mine" ? `
+      <div class="panel-card">
+        <h2>Nhóm của tôi</h2>
+        <p class="card-sub">Chọn một phòng bên dưới để vào bình chọn hoặc xem kết quả.</p>
+        ${myGroups.length ? `
+          <div class="my-groups-list">
+            ${myGroups.map((item) => `
+              <button type="button" class="my-group-card" data-open-group="${escapeHtml(item.code)}">
+                <div class="my-group-top">
+                  <strong>${escapeHtml(item.name || `Phòng ${item.code}`)}</strong>
+                  <span class="badge ${item.status === "confirmed" ? "safe" : "best"}">${item.status === "confirmed" ? "Đã chốt" : "Đang bình chọn"}</span>
+                </div>
+                <div class="my-group-meta">
+                  <span>Mã ${escapeHtml(item.code)}</span>
+                  <span>·</span>
+                  <span>${escapeHtml(item.lunchStart || "11:30")}–${escapeHtml(item.lunchEnd || "13:00")}</span>
+                  <span>·</span>
+                  <span>${item.memberCount || 1} người</span>
+                </div>
+              </button>
+            `).join("")}
+          </div>
+        ` : `
+          <div class="my-groups-empty">
+            <p class="card-sub">Bạn chưa tham gia phòng ăn nào.</p>
+            <button type="button" class="btn-primary" id="empty-go-create">Tạo phòng đầu tiên</button>
+          </div>
+        `}
+      </div>
+    ` : `
     ${renderGroupStepper(1)}
     <div class="create-grid">
     <div class="panel-card">
       <h2>Tạo phòng ăn mới</h2>
-      <p class="card-sub">Cả nhóm bình chọn, app chỉ gợi ý quán mà ai cũng kịp về lớp.</p>
+      <p class="card-sub">Nhập tên phòng để tạo nhanh và chia sẻ mã cho bạn bè.</p>
       <form id="create-group-form" class="form-stack" style="margin-top:12px">
         <label class="input-field">
-          Tên nhóm
+          Tên phòng
           <input type="text" id="group-name" placeholder="VD: Team B ăn trưa thứ 4" required />
         </label>
-        <label class="input-field">
-          Tên của bạn
-          <input type="text" id="host-name" value="${escapeHtml(state.user?.displayName || "")}" placeholder="VD: Minh K67" required />
-        </label>
-        <div class="form-grid">
-          <label class="input-field">Bắt đầu ăn<input type="datetime-local" id="lunch-start" value="${toLocalInput(new Date())}" required></label>
-          <label class="input-field">Kết thúc ăn<input type="datetime-local" id="lunch-end" value="${toLocalInput(new Date(els.nextClass.value))}" required></label>
-        </div>
-        <label class="input-field">Hạn bình chọn (tùy chọn)<input type="datetime-local" id="vote-deadline"></label>
-        <div class="quick-deadline">
-          ${[5, 10, 15].map((m) => `<button type="button" class="chip" data-deadline-minutes="${m}">Sau ${m} phút</button>`).join("")}
-        </div>
-        <p class="card-sub" style="margin:0">Hết hạn bình chọn, phòng khóa phiếu để trưởng nhóm chốt ngay, tránh bàn mãi không xong.</p>
         <button type="submit" class="btn-primary">Tạo phòng mới</button>
       </form>
     </div>
     <div class="panel-card">
-      <h3>Đã có mã phòng?</h3>
-      <p class="card-sub">Nhập mã bạn bè gửi, hoặc mở thẳng link mời.</p>
+      <h3>Join vào phòng mới</h3>
+      <p class="card-sub">Nhập mã bạn bè gửi</p>
       <form id="join-code-form" class="search-bar-row" style="margin-top:8px">
         <input type="text" id="join-code-input" placeholder="Nhập mã phòng..." style="flex:1;padding:10px;border-radius:10px;border:1px solid var(--border)" required />
         <button type="submit" class="btn-secondary">Vào phòng</button>
       </form>
     </div>
     </div>
+    `}
   `;
 
   renderIcons();
   if (preview) return;
+  $("#tab-group-create").onclick = () => {
+    state.groupSubTab = "create";
+    renderGroupPanel();
+  };
+  $("#tab-group-mine").onclick = () => {
+    state.groupSubTab = "mine";
+    renderGroupPanel();
+  };
+  if ($("#empty-go-create")) {
+    $("#empty-go-create").onclick = () => {
+      state.groupSubTab = "create";
+      renderGroupPanel();
+    };
+  }
+  els.groupPanel.querySelectorAll("[data-open-group]").forEach((btn) => {
+    btn.onclick = async () => {
+      const code = btn.dataset.openGroup;
+      const saved = myGroups.find((item) => item.code === code);
+      try {
+        const fresh = await api(`/api/groups/${code}`);
+        const matchedMember = state.user ? fresh.members?.find((m) => m.userId === state.user.id) : null;
+        const memberId = matchedMember?.id || saved?.memberId || null;
+        if (!memberId) {
+          await openJoin(code);
+          return;
+        }
+        state.session = { code: fresh.code, memberId, guestToken: saved?.guestToken || null, group: fresh };
+        saveJson(SESSION_KEY, state.session);
+        rememberMyGroup(fresh, { id: memberId, guestToken: saved?.guestToken || null });
+        renderGroupPanel();
+      } catch (err) {
+        if (err.message === "Không tìm thấy") forgetMyGroup(code);
+        showToast(err.message);
+        renderGroupPanel();
+      }
+    };
+  });
+  if (subTab !== "create") return;
   if ($("#toggle-group-guide")) {
     $("#toggle-group-guide").onclick = () => {
       state.groupGuideCollapsed = !state.groupGuideCollapsed;
@@ -2372,22 +2774,28 @@ async function renderGroupPanel(preview = null) {
       return;
     }
     try {
+      const startDate = new Date();
+      const nextClassMs = Date.parse(els.nextClass.value);
+      const endDate = new Date(Number.isFinite(nextClassMs) && nextClassMs > startDate.getTime() + 15 * 60000
+        ? nextClassMs
+        : startDate.getTime() + 90 * 60000);
       const res = await api("/api/groups", {
         method: "POST",
         body: JSON.stringify({
           name: $("#group-name").value,
-          hostName: $("#host-name").value,
+          hostName: state.user?.displayName || "Chủ phòng",
           buildingId: els.building.value || "D9",
-          lunchStart: $("#lunch-start").value.slice(11),
-          lunchStartAt: new Date($("#lunch-start").value).toISOString(),
-          lunchEnd: $("#lunch-end").value.slice(11),
-          lunchEndAt: new Date($("#lunch-end").value).toISOString(),
-          voteDeadline: $("#vote-deadline").value ? new Date($("#vote-deadline").value).toISOString() : null,
+          lunchStart: toLocalInput(startDate).slice(11),
+          lunchStartAt: startDate.toISOString(),
+          lunchEnd: toLocalInput(endDate).slice(11),
+          lunchEndAt: endDate.toISOString(),
+          voteDeadline: null,
           preferences: currentPreferences()
         })
       });
       state.session = { code: res.code, memberId: res.member.id, guestToken: res.member.guestToken, group: res };
       saveJson(SESSION_KEY, state.session);
+      rememberMyGroup(res, res.member);
       state.groupGuideCollapsed = true;
       renderGroupPanel();
       showToast("Đã tạo phòng nhóm!");
@@ -2473,6 +2881,7 @@ async function openJoin(code) {
     });
     state.session = { code: res.code, memberId: res.member.id, guestToken: res.member.guestToken, group: res };
     saveJson(SESSION_KEY, state.session);
+    rememberMyGroup(res, res.member);
     history.replaceState(null, "", location.pathname);
     switchTab("group");
     showToast(`Đã vào phòng "${res.name}"`);

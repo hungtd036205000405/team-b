@@ -1121,6 +1121,26 @@ export function createRequestHandler(state = loadStore(), options = {}) {
           .map((group) => groupPayload(state, group));
         return send(res, 200, { groups });
       }
+      if (url.pathname === "/api/groups/mine" && req.method === "GET") {
+        const { user } = await getCurrentUser(req);
+        if (!user) return send(res, 200, { groups: [] });
+        const groups = state.groups
+          .filter((group) => !group.isDemo && Array.isArray(group.members) && group.members.some((m) => m.userId === user.id))
+          .map((group) => {
+            const member = group.members.find((m) => m.userId === user.id);
+            return {
+              code: group.code,
+              name: group.name,
+              status: group.status,
+              lunchStart: group.lunchStart,
+              lunchEnd: group.lunchEnd,
+              buildingId: group.buildingId,
+              memberCount: group.members.length,
+              member
+            };
+          });
+        return send(res, 200, { groups });
+      }
       const groupMatch = url.pathname.match(/^\/api\/groups\/([^/]+)$/);
       if (groupMatch && req.method === "GET") {
         const group = await findGroup(groupMatch[1]);
@@ -1195,6 +1215,22 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         }
         group.status = "confirmed";
         group.winnerId = winner.restaurantId;
+        await saveGroup(group);
+        const payload = groupPayload(state, group);
+        publish(group.code, payload);
+        return send(res, 200, payload);
+      }
+      const resetMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/reset$/);
+      if (resetMatch && req.method === "POST") {
+        const group = await findGroup(resetMatch[1]);
+        if (!group) return notFound(res);
+        const body = await readBody(req);
+        const { user } = await getCurrentUser(req);
+        if (!memberFor(group, user, body)) return send(res, 403, { error: "Bạn không ở trong phòng này." });
+        group.status = "open";
+        group.winnerId = null;
+        group.votes = [];
+        group.voteDeadline = null;
         await saveGroup(group);
         const payload = groupPayload(state, group);
         publish(group.code, payload);
