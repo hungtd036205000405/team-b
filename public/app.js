@@ -79,6 +79,7 @@ const els = {
   accountPanel: $("#account-panel"),
   detail: $("#detail"),
   statusModal: $("#status-modal"),
+  reviewModal: $("#review-modal"),
   authModal: $("#auth-modal"),
   forgotModal: $("#forgot-modal"),
   guideModal: $("#guide-modal"),
@@ -583,9 +584,28 @@ function shopFacts(shop) {
   </p>`;
 }
 
+function crowdLevelLabel(level) {
+  if (level === "Vắng" || level === "Ít") return "Vắng";
+  if (level === "Vừa" || level === "Trung bình") return "Khá đông";
+  if (level === "Hết bàn") return "Hết bàn";
+  return "Đông";
+}
+
+function crowdSeatsLabel(crowd) {
+  if (crowd?.level === "Hết bàn") return "0 chỗ";
+  const match = String(crowd?.note || "").match(/(\d+)\s*(chỗ|bàn)/i);
+  if (match) return `${match[1]} ${match[2].toLowerCase()}`;
+  return "chưa rõ chỗ";
+}
+
 function crowdBadge(shop) {
-  const ci = crowdInfo(shop.crowd);
-  return ci ? `<span class="badge ${ci.cls}" title="${escapeHtml(ci.hint)}">${escapeHtml(ci.text)}</span>` : "";
+  const crowd = shop.crowd;
+  if (!crowd?.reliable) {
+    return `<span class="badge neutral">Chưa cập nhật</span>`;
+  }
+  const ci = crowdInfo(crowd);
+  const text = `${crowdLevelLabel(crowd.level)} - ${crowdSeatsLabel(crowd)}`;
+  return `<span class="badge ${crowdBadgeClass(crowd.level)}" title="${escapeHtml(ci?.hint || "")}">${escapeHtml(text)}</span>`;
 }
 
 function liveNote(shop) {
@@ -594,10 +614,8 @@ function liveNote(shop) {
 }
 
 function renderBestCard(shop) {
-  // Số phút dư đã hiện to ở trên nên không lặp lại trong lý do.
-  const reasons = (shop.reasons || []).filter((r) => !r.startsWith("Dư "));
   return `
-    <article class="card best-card">
+    <article class="card best-card card-clickable" data-detail="${shop.id}" role="button" tabindex="0" aria-label="Xem chi tiết ${escapeHtml(shop.name)}">
       <div class="card-media">
         <img src="${escapeHtml(shop.image)}" alt="${escapeHtml(shop.name)}" loading="lazy" />
         <div class="card-badges">${crowdBadge(shop)}</div>
@@ -608,37 +626,22 @@ function renderBestCard(shop) {
           <span class="verdict-num">${shop.spareMinutes}<small>phút dư</small></span>
           <span><strong>${shop.safety === "safe" ? "Kịp giờ" : "Sát giờ"}</strong>${shop.quickestDish ? `<span class="verdict-dish">nếu gọi ${escapeHtml(shop.quickestDish)}</span>` : ""}</span>
         </div>
-        ${timeBar(shop)}
         ${shopFacts(shop)}
-        ${reasons.length ? `<p class="best-why"><strong>Vì sao:</strong> ${escapeHtml(reasons.join(" · "))}</p>` : ""}
         <p class="card-sub card-address">${escapeHtml(shop.address)}</p>
-        ${shop.crowd?.reliable ? "" : `<p class="card-sub">Chưa rõ quán có đông không. <button type="button" class="text-link" data-speed-reviews="${shop.id}">Xem nhận xét tốc độ</button></p>`}
-        ${liveNote(shop)}
-        <div class="card-actions">
-          <button type="button" class="btn-primary" data-detail="${shop.id}">Xem món kịp giờ</button>
-          <button type="button" class="btn-secondary" data-status="${shop.id}">Báo tình hình</button>
-        </div>
       </div>
     </article>`;
 }
 
 function renderShopRow(shop) {
   return `
-    <article class="card shop-row">
+    <article class="card shop-row card-clickable" data-detail="${shop.id}" role="button" tabindex="0" aria-label="Xem chi tiết ${escapeHtml(shop.name)}">
       <img class="shop-row-img" src="${escapeHtml(shop.image)}" alt="${escapeHtml(shop.name)}" loading="lazy" />
       <div class="shop-row-body">
         <h4 class="card-title">${escapeHtml(shop.name)}</h4>
         <p class="shop-row-badges">
-          <span class="badge card-verdict ${shop.safety}">${shop.safety === "safe" ? "Kịp giờ" : "Sát giờ"} · dư ${shop.spareMinutes}p</span>
-          ${shop.best ? `<span class="badge best">Gợi ý tốt nhất</span>` : ""}
           ${crowdBadge(shop)}
         </p>
         ${shopFacts(shop)}
-        ${liveNote(shop)}
-        <div class="shop-row-actions">
-          <button type="button" class="text-link" data-detail="${shop.id}">Xem món</button>
-          <button type="button" class="text-link muted" data-status="${shop.id}">Báo tình hình</button>
-        </div>
       </div>
     </article>`;
 }
@@ -705,8 +708,14 @@ function renderList() {
 
   renderIcons();
 
-  els.list.querySelectorAll("[data-detail]").forEach((btn) => {
-    btn.onclick = () => openDetail(btn.dataset.detail);
+  els.list.querySelectorAll("[data-detail]").forEach((card) => {
+    card.onclick = () => openDetail(card.dataset.detail);
+    card.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openDetail(card.dataset.detail);
+      }
+    };
   });
   els.list.querySelectorAll("[data-speed-reviews]").forEach((btn) => {
     btn.onclick = () => openDetail(btn.dataset.speedReviews, true);
@@ -716,52 +725,35 @@ function renderList() {
   });
 }
 
-/**
- * Thực đơn gắn với thời gian: với mỗi món chính tính tổng thời gian
- * (đi + chờ lượt + lên món + ăn + về) và so với số phút ăn an toàn còn lại.
- */
-function renderMenu(shop, safeMinutes) {
-  const walk = shop.walkMinutes + shop.returnWalkMinutes;
-  const wait = shop.waitEstimateMinutes || 0;
-  const rows = shop.menu.map((m) => {
-    const timed = Number.isFinite(m.prepMinutes) && Number.isFinite(m.eatMinutes);
-    const isMain = (m.kind || "main") === "main";
-    const total = timed ? walk + wait + m.prepMinutes + m.eatMinutes : null;
-    const spare = total === null ? null : safeMinutes - total;
-    const status = !isMain || spare === null ? null : spare >= 12 ? "safe" : spare >= 0 ? "tight" : "late";
-    return { m, timed, isMain, total, spare, status };
-  });
-  const mains = rows.filter((r) => r.isMain && r.timed);
-  const fitting = mains.filter((r) => r.spare >= 0);
-  const fastest = fitting.length ? fitting.reduce((a, b) => (a.total <= b.total ? a : b)) : null;
-  const cheapest = fitting.length ? fitting.reduce((a, b) => (a.m.price <= b.m.price ? a : b)) : null;
-
-  const summary = mains.length
-    ? fitting.length
-      ? `Bạn còn <strong>${safeMinutes} phút</strong> an toàn: <strong>${fitting.length}/${mains.length} món</strong> kịp giờ. Nhanh nhất: <strong>${escapeHtml(fastest.m.name)}</strong> (dư ${fastest.spare}p).`
-      : `Bạn còn <strong>${safeMinutes} phút</strong> an toàn: <strong>không món nào kịp</strong> nếu ngồi ăn ở đây. Hãy chọn quán khác hoặc món mang đi ở quán gần hơn.`
-    : "";
-
-  const statusText = { safe: "Kịp giờ", tight: "Sát giờ", late: "Không kịp" };
+function renderMenuPhotos(photos) {
+  if (!photos?.length) return "";
   return `
-    ${summary ? `<p class="menu-summary ${fitting.length ? "" : "is-late"}"><i data-lucide="utensils" class="icon-xs"></i> <span>${summary}</span></p>` : ""}
+    <div class="menu-photos-grid">
+      ${photos.map((p) => `
+        <button type="button" class="menu-photo-card" data-zoom="${escapeHtml(p.photo)}" data-alt="Ảnh thực đơn" aria-label="Phóng to ảnh thực đơn">
+          <img src="${escapeHtml(p.photo)}" alt="Ảnh thực đơn" loading="lazy" />
+        </button>
+      `).join("")}
+    </div>
+  `;
+}
+
+/**
+ * Thực đơn: chỉ hiển thị thông tin món ăn (ảnh, tên, giá, mô tả).
+ */
+function renderMenu(shop) {
+  const list = Array.isArray(shop.menu) ? shop.menu : [];
+  if (!list.length) return `<p class="card-sub">Chưa có danh sách món ăn.</p>`;
+  return `
     <div class="menu-list">
-      ${rows.map(({ m, timed, isMain, total, spare, status }) => `
-        <div class="menu-item ${status === "late" ? "is-late" : ""}">
+      ${list.map((m) => `
+        <div class="menu-item">
           <div class="menu-item-main">
             <button type="button" class="menu-thumb" data-zoom="${escapeHtml(m.image)}" data-alt="${escapeHtml(m.name)}" aria-label="Phóng to ảnh ${escapeHtml(m.name)}">
               <img src="${escapeHtml(m.image)}" alt="${escapeHtml(m.name)}" />
             </button>
             <div style="min-width:0">
               <span class="menu-name">${escapeHtml(m.name)}</span>
-              <span class="menu-tags">
-                ${status ? `<span class="badge ${status} small">${statusText[status]}${spare >= 0 ? ` · dư ${spare}p` : ` · thiếu ${-spare}p`}</span>` : ""}
-                ${!isMain ? `<span class="badge small">${m.kind === "drink" ? "Đồ uống" : "Gọi kèm"}</span>` : ""}
-                ${fastest && fastest.m.id === m.id ? `<span class="badge best small">Nhanh nhất</span>` : ""}
-                ${cheapest && cheapest.m.id === m.id && fitting.length > 1 ? `<span class="badge best small">Rẻ nhất kịp giờ</span>` : ""}
-                ${m.takeaway ? `<span class="badge small"><i data-lucide="shopping-bag" class="icon-xs"></i> Mang đi được</span>` : ""}
-              </span>
-              ${timed && isMain ? `<span class="card-sub menu-time"><i data-lucide="timer" class="icon-xs"></i> Lên món ~${m.prepMinutes}p · Ăn ~${m.eatMinutes}p · Tổng cả đi về ~${total}p</span>` : ""}
               ${m.description ? `<span class="card-sub menu-desc">${escapeHtml(m.description)}</span>` : ""}
             </div>
           </div>
@@ -769,12 +761,14 @@ function renderMenu(shop, safeMinutes) {
         </div>
       `).join("")}
     </div>
-    ${mains.some((r) => r.timed) ? `<p class="source-note">Thời gian lên món/ăn là ước lượng theo loại món, đã cộng ${shop.walkMinutes}p đi + ${shop.returnWalkMinutes}p về + ~${wait}p chờ lượt.</p>` : ""}
   `;
 }
 
-function renderReviews(reviews, showAll = false) {
-  const list = showAll ? reviews : reviews.slice(0, 8);
+const INITIAL_VISIBLE_REVIEWS = 3;
+const REVIEWS_PAGE_SIZE = 5;
+
+function renderReviews(reviews, visibleCount = INITIAL_VISIBLE_REVIEWS) {
+  const list = visibleCount === Infinity ? reviews : reviews.slice(0, visibleCount);
   if (!list.length) return `<p class="card-sub">Chưa có đánh giá nào. Hãy là người đầu tiên!</p>`;
   return list.map(renderReview).join("");
 }
@@ -782,10 +776,10 @@ function renderReviews(reviews, showAll = false) {
 function timeAgo(iso) {
   if (!iso) return "";
   const mins = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60000));
-  if (mins < 1) return "vừa xong";
-  if (mins < 60) return `${mins}p trước`;
+  if (mins < 1) return "Vừa xong";
+  if (mins < 60) return `${mins} phút trước`;
   const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}g trước`;
+  if (hrs < 24) return `${hrs} giờ trước`;
   return `${Math.floor(hrs / 24)} ngày trước`;
 }
 
@@ -806,7 +800,6 @@ function openStatusModal(restaurantId) {
   if (!shop) return;
 
   const presets = { "Vắng": 2, "Vừa": 6, "Đông": 12, "Hết bàn": 25 };
-  const notePresets = ["Còn nhiều bàn trống", "Lên món nhanh", "Đang xếp hàng nhẹ", "Sắp hết món"];
   let selectedLevel = "Vừa";
 
   els.statusModal.innerHTML = `
@@ -833,18 +826,8 @@ function openStatusModal(restaurantId) {
           `).join("")}
         </div>
         <div class="input-field">
-          <label for="status-wait">Thời gian chờ ước tính (phút)</label>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:4px">
-            ${[0, 5, 10, 15, 25].map((m) => `<button type="button" class="chip wait-chip" data-wait="${m}">${m}p</button>`).join("")}
-          </div>
-          <input type="number" id="status-wait" min="0" max="120" value="6" required />
-        </div>
-        <div class="input-field">
-          <label for="status-note">Ghi chú nhanh (tuỳ chọn)</label>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:4px">
-            ${notePresets.map((t) => `<button type="button" class="chip note-chip" data-note="${escapeHtml(t)}">${escapeHtml(t)}</button>`).join("")}
-          </div>
-          <input type="text" id="status-note" maxlength="140" placeholder="VD: Còn 3 bàn trống, lên món nhanh..." />
+          <label for="status-seats">Số lượng chỗ trống</label>
+          <input type="number" id="status-seats" min="0" max="200" placeholder="VD: 5" />
         </div>
         <button type="submit" class="btn-primary btn-lg" id="status-submit-btn">Gửi cập nhật ngay</button>
       </form>
@@ -857,14 +840,10 @@ function openStatusModal(restaurantId) {
     btn.onclick = () => {
       selectedLevel = btn.dataset.lvl;
       els.statusModal.querySelectorAll(".crowd-option").forEach((b) => b.classList.toggle("selected", b === btn));
-      $("#status-wait").value = presets[selectedLevel] ?? 5;
+      if (selectedLevel === "Hết bàn") {
+        $("#status-seats").value = "0";
+      }
     };
-  });
-  els.statusModal.querySelectorAll(".wait-chip").forEach((btn) => {
-    btn.onclick = () => ($("#status-wait").value = btn.dataset.wait);
-  });
-  els.statusModal.querySelectorAll(".note-chip").forEach((btn) => {
-    btn.onclick = () => ($("#status-note").value = btn.dataset.note);
   });
   $("#status-form").onsubmit = async (e) => {
     e.preventDefault();
@@ -874,12 +853,14 @@ function openStatusModal(restaurantId) {
     const prevText = submitBtn.textContent;
     submitBtn.textContent = "Đang gửi...";
     try {
+      const seatsRaw = $("#status-seats")?.value.trim() || "";
+      const note = seatsRaw !== "" ? `${seatsRaw} chỗ` : (selectedLevel === "Hết bàn" ? "0 chỗ" : "");
       await api(`/api/restaurants/${restaurantId}/status`, {
         method: "POST",
         body: JSON.stringify({
           crowdLevel: selectedLevel,
-          waitMinutes: Number($("#status-wait").value),
-          note: $("#status-note").value.trim()
+          waitMinutes: presets[selectedLevel] ?? 6,
+          note
         })
       });
       els.statusModal.close();
@@ -898,16 +879,134 @@ function formatDate(value) {
   return new Date(value).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
 }
 
+const AVATAR_PALETTES = [
+  ["#ecfdf5", "#047857"],
+  ["#eff6ff", "#1d4ed8"],
+  ["#fef3c7", "#b45309"],
+  ["#f3e8ff", "#7e22ce"],
+  ["#fce7f3", "#be185d"],
+  ["#e0f2fe", "#0369a1"]
+];
+
+const SAMPLE_AUTHOR_NAMES = [
+  "Minh Anh",
+  "Đức Huy",
+  "Khánh Linh",
+  "Hoàng Nam",
+  "Thu Trang",
+  "Tuấn Kiệt",
+  "Bảo Ngọc",
+  "Quốc Anh",
+  "Gia Hân",
+  "Thành Đạt",
+  "Phương Thảo",
+  "Văn Hùng"
+];
+
+function formatReviewAuthor(rawAuthor, seedKey = "") {
+  const cleaned = String(rawAuthor || "").replace(/\s*\(đánh giá mẫu\)\s*/gi, "").trim();
+  if (cleaned && !/^sinh viên\b/i.test(cleaned)) return cleaned;
+  const seed = `${rawAuthor || ""}:${seedKey || ""}`;
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  return SAMPLE_AUTHOR_NAMES[hash % SAMPLE_AUTHOR_NAMES.length];
+}
+
+function reviewAvatar(name) {
+  const words = String(name || "SV").trim().split(/\s+/).filter(Boolean);
+  const initials = words.length >= 2
+    ? `${words[words.length - 2][0]}${words[words.length - 1][0]}`.toUpperCase()
+    : (words[0] || "SV").slice(0, 2).toUpperCase();
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  const [bg, fg] = AVATAR_PALETTES[hash % AVATAR_PALETTES.length];
+  return `<span class="review-avatar" style="background:${bg};color:${fg}" aria-hidden="true">${escapeHtml(initials)}</span>`;
+}
+
+function renderReviewSummary(reviews) {
+  const total = reviews.length;
+  if (!total) {
+    return `
+      <div class="review-summary-card">
+        <div class="review-summary-overall">
+          <div class="review-summary-score">
+            <i data-lucide="star" class="icon-md review-star-icon"></i>
+            <strong>--</strong>
+          </div>
+          <span class="review-summary-count">Chưa có đánh giá</span>
+        </div>
+        <div class="review-summary-bars">
+          <div class="review-bar-row">
+            <span class="review-bar-label">Tốc độ</span>
+            <div class="review-bar-track"><span class="review-bar-fill" style="width:0%"></span></div>
+            <span class="review-bar-val">--/5</span>
+          </div>
+          <div class="review-bar-row">
+            <span class="review-bar-label">Vệ sinh</span>
+            <div class="review-bar-track"><span class="review-bar-fill" style="width:0%"></span></div>
+            <span class="review-bar-val">--/5</span>
+          </div>
+        </div>
+      </div>`;
+  }
+  const avgStars = (reviews.reduce((sum, r) => sum + Number(r.stars || 0), 0) / total).toFixed(1);
+  const avgSpeed = reviews.reduce((sum, r) => sum + Number(r.speed || 0), 0) / total;
+  const avgHygiene = reviews.reduce((sum, r) => sum + Number(r.hygiene || 0), 0) / total;
+  const speedPct = Math.min(100, Math.max(0, (avgSpeed / 5) * 100)).toFixed(0);
+  const hygienePct = Math.min(100, Math.max(0, (avgHygiene / 5) * 100)).toFixed(0);
+
+  return `
+    <div class="review-summary-card">
+      <div class="review-summary-overall">
+        <div class="review-summary-score">
+          <i data-lucide="star" class="icon-md review-star-icon"></i>
+          <strong>${avgStars}</strong>
+        </div>
+        <span class="review-summary-count">Từ ${total} đánh giá</span>
+      </div>
+      <div class="review-summary-bars">
+        <div class="review-bar-row">
+          <span class="review-bar-label">Tốc độ</span>
+          <div class="review-bar-track"><span class="review-bar-fill" style="width:${speedPct}%"></span></div>
+          <span class="review-bar-val">${avgSpeed.toFixed(1)}/5</span>
+        </div>
+        <div class="review-bar-row">
+          <span class="review-bar-label">Vệ sinh</span>
+          <div class="review-bar-track"><span class="review-bar-fill" style="width:${hygienePct}%"></span></div>
+          <span class="review-bar-val">${avgHygiene.toFixed(1)}/5</span>
+        </div>
+      </div>
+    </div>`;
+}
+
 function renderReview(r) {
-  return `<div class="review-item" style="flex-direction:column;align-items:flex-start;gap:4px">
-    <div style="display:flex;justify-content:space-between;width:100%;align-items:center;gap:8px;flex-wrap:wrap">
-      <strong>${escapeHtml(r.author)}</strong>
-      <span class="card-sub">★ ${r.stars} · Tốc độ ${r.speed}/5 · Vệ sinh ${r.hygiene}/5</span>
+  const authorName = formatReviewAuthor(r.author, r.id || r.createdAt || r.text);
+  const fullDate = formatDate(r.createdAt);
+  const stars = Number.isFinite(Number(r.stars)) ? Number(r.stars).toFixed(1) : "–";
+
+  return `<article class="review-card">
+    <div class="review-card-head">
+      <div class="review-author-wrap">
+        ${reviewAvatar(authorName)}
+        <div class="review-author-meta">
+          <div class="review-author-line">
+            <span class="review-author-name">${escapeHtml(authorName)}</span>
+          </div>
+          <time class="review-time" datetime="${escapeHtml(r.createdAt)}" title="${escapeHtml(fullDate)}">${escapeHtml(timeAgo(r.createdAt) || fullDate)}</time>
+        </div>
+      </div>
+      <span class="review-rating-pill" aria-label="Đánh giá ${stars} trên 5 sao">
+        <i data-lucide="star" class="icon-xs review-star-icon"></i>
+        <span>${stars}</span>
+      </span>
     </div>
-    <time class="card-sub" datetime="${escapeHtml(r.createdAt)}">${escapeHtml(formatDate(r.createdAt))} (${timeAgo(r.createdAt)})</time>
-    <span class="card-sub">${escapeHtml(r.text)}</span>
+    <p class="review-body">${escapeHtml(r.text)}</p>
     ${r.photo ? `<button type="button" class="photo-button" data-zoom="${escapeHtml(r.photo)}" data-alt="Ảnh đánh giá"><img src="${escapeHtml(r.photo)}" alt="Ảnh đánh giá" loading="lazy" /></button>` : ""}
-  </div>`;
+    <div class="review-metrics">
+      <span class="review-metric-chip"><i data-lucide="zap" class="icon-xs"></i> Tốc độ ${r.speed}/5</span>
+      <span class="review-metric-chip"><i data-lucide="sparkles" class="icon-xs"></i> Vệ sinh ${r.hygiene}/5</span>
+    </div>
+  </article>`;
 }
 
 function bindZoom() {
@@ -918,14 +1017,190 @@ function bindZoom() {
 
 async function reviewPhoto(file) {
   if (!file) return null;
-  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error("Chọn ảnh JPEG, PNG hoặc WebP.");
-  if (file.size > 250000) throw new Error("Ảnh tối đa 250 KB.");
-  return new Promise((resolve, reject) => {
+  if (!String(file.type || "").startsWith("image/")) throw new Error("Vui lòng chọn tệp hình ảnh.");
+
+  const readAsDataUrl = (blob) => new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
     reader.onerror = () => reject(new Error("Không đọc được ảnh."));
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(blob);
   });
+
+  if (["image/jpeg", "image/png", "image/webp"].includes(file.type) && file.size <= 240000) {
+    return readAsDataUrl(file);
+  }
+
+  const rawUrl = await readAsDataUrl(file);
+  const img = await new Promise((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error("Không xử lý được định dạng ảnh này."));
+    el.src = rawUrl;
+  });
+
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  let maxSide = 1200;
+  for (let pass = 0; pass < 3; pass++) {
+    const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    for (const quality of [0.85, 0.7, 0.55, 0.4]) {
+      const dataUrl = canvas.toDataURL("image/jpeg", quality);
+      const byteLen = Math.floor((dataUrl.length - "data:image/jpeg;base64,".length) * 0.75);
+      if (byteLen <= 240000) return dataUrl;
+    }
+    maxSide = Math.round(maxSide * 0.65);
+  }
+  throw new Error("Ảnh quá lớn, vui lòng chọn ảnh nhẹ hơn.");
+}
+
+function openReviewModal(shop, onSuccess) {
+  if (!state.user) {
+    showToast("Vui lòng đăng nhập để gửi đánh giá.");
+    openAuthModal("login", () => openReviewModal(shop, onSuccess));
+    return;
+  }
+  const scores = { stars: 5, speed: 5, hygiene: 5 };
+  const rows = [
+    ["stars", "Số sao"],
+    ["speed", "Tốc độ"],
+    ["hygiene", "Vệ sinh"]
+  ];
+
+  els.reviewModal.innerHTML = `
+    <div class="modal-content">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow"><i data-lucide="star" class="icon-xs"></i> Đánh giá quán</p>
+          <h3>${escapeHtml(shop.name)}</h3>
+        </div>
+        <button type="button" class="icon-btn" id="close-review-modal"><i data-lucide="x" class="icon-sm"></i></button>
+      </div>
+      <form id="review-form" class="form-stack">
+        <div class="star-picker-list">
+          ${rows.map(([key, label]) => `
+            <div class="star-picker-row" data-key="${key}">
+              <span class="star-picker-label">${label}</span>
+              <div class="star-picker-stars" role="radiogroup" aria-label="${label}">
+                ${[1, 2, 3, 4, 5].map((n) => `
+                  <button type="button" class="star-btn active" data-val="${n}" aria-label="${n} sao">
+                    <i data-lucide="star" class="icon-md"></i>
+                  </button>
+                `).join("")}
+              </div>
+              <span class="star-picker-val" data-val-label="${key}">5/5</span>
+            </div>
+          `).join("")}
+        </div>
+        <div class="input-field">
+          <label for="rv-text">Nhận xét của bạn</label>
+          <textarea id="rv-text" class="review-textarea" rows="3" minlength="5" placeholder="Chia sẻ trải nghiệm của bạn (tối thiểu 5 ký tự)..." required></textarea>
+        </div>
+        <div class="input-field">
+          <span>Ảnh đánh giá (tuỳ chọn)</span>
+          <input id="rv-photo" type="file" accept="image/*" class="sr-only-input" />
+          <label for="rv-photo" class="photo-upload-box" id="rv-photo-box">
+            <span class="photo-upload-icon" id="rv-photo-preview"><i data-lucide="image-plus" class="icon-md"></i></span>
+            <span class="photo-upload-text">
+              <strong id="rv-photo-name">Chọn ảnh từ máy</strong>
+              <small id="rv-photo-hint" hidden></small>
+            </span>
+            <button type="button" class="photo-upload-clear" id="rv-photo-clear" hidden aria-label="Bỏ chọn ảnh"><i data-lucide="x" class="icon-xs"></i></button>
+          </label>
+        </div>
+        <button type="submit" class="btn-primary btn-lg" id="rv-submit-btn">Gửi đánh giá</button>
+      </form>
+    </div>
+  `;
+  els.reviewModal.showModal();
+  renderIcons();
+  $("#close-review-modal").onclick = () => els.reviewModal.close();
+
+  const photoInput = $("#rv-photo");
+  const photoPreview = $("#rv-photo-preview");
+  const photoName = $("#rv-photo-name");
+  const photoHint = $("#rv-photo-hint");
+  const photoClear = $("#rv-photo-clear");
+  const photoBox = $("#rv-photo-box");
+
+  function resetPhotoPicker() {
+    photoInput.value = "";
+    photoBox.classList.remove("has-file");
+    photoPreview.innerHTML = `<i data-lucide="image-plus" class="icon-md"></i>`;
+    photoName.textContent = "Chọn ảnh từ máy";
+    photoHint.textContent = "";
+    photoHint.hidden = true;
+    photoClear.hidden = true;
+    renderIcons();
+  }
+
+  photoInput.onchange = () => {
+    const file = photoInput.files?.[0];
+    if (!file) return resetPhotoPicker();
+    photoBox.classList.add("has-file");
+    photoName.textContent = file.name;
+    photoHint.textContent = `${Math.max(1, Math.round(file.size / 1024))} KB`;
+    photoHint.hidden = false;
+    photoClear.hidden = false;
+    const reader = new FileReader();
+    reader.onload = () => {
+      photoPreview.innerHTML = `<img src="${reader.result}" alt="Xem trước ảnh" />`;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  photoClear.onclick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    resetPhotoPicker();
+  };
+
+  els.reviewModal.querySelectorAll(".star-picker-row").forEach((row) => {
+    const key = row.dataset.key;
+    const buttons = row.querySelectorAll(".star-btn");
+    const valLabel = row.querySelector(`[data-val-label="${key}"]`);
+    buttons.forEach((btn) => {
+      btn.onclick = () => {
+        const val = Number(btn.dataset.val);
+        scores[key] = val;
+        buttons.forEach((b) => b.classList.toggle("active", Number(b.dataset.val) <= val));
+        valLabel.textContent = `${val}/5`;
+      };
+    });
+  });
+
+  $("#review-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const submitBtn = $("#rv-submit-btn");
+    if (submitBtn.disabled) return;
+    submitBtn.disabled = true;
+    const prevText = submitBtn.textContent;
+    submitBtn.textContent = "Đang gửi...";
+    try {
+      const res = await api(`/api/restaurants/${shop.id}/reviews`, {
+        method: "POST",
+        body: JSON.stringify({
+          stars: scores.stars,
+          speed: scores.speed,
+          hygiene: scores.hygiene,
+          text: $("#rv-text").value.trim(),
+          photo: await reviewPhoto($("#rv-photo").files[0])
+        })
+      });
+      els.reviewModal.close();
+      if (res.review && onSuccess) onSuccess(res.review);
+      showToast("Cảm ơn bạn đã gửi đánh giá!");
+      refresh().catch(() => {});
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = prevText;
+    }
+  };
 }
 
 async function openDetail(id, showSpeedReviews = false, preview = false) {
@@ -953,61 +1228,29 @@ async function openDetail(id, showSpeedReviews = false, preview = false) {
         </div>
         <button type="button" class="icon-btn" id="close-detail"><i data-lucide="x" class="icon-sm"></i></button>
       </div>
-      ${shop.sourceNote ? `<p class="source-note"><i data-lucide="info" class="icon-xs"></i> ${escapeHtml(shop.sourceNote)}</p>` : ""}
       <button type="button" class="detail-cover" id="detail-cover" aria-label="Phóng to ảnh quán">
         <img src="${escapeHtml(shop.image)}" alt="${escapeHtml(shop.name)}" />
       </button>
 
-      <div class="time-summary ${shop.fits ? shop.safety : "late"}">
-        <div>
-          <p class="eyebrow" style="margin:0"><i data-lucide="clock" class="icon-xs"></i> Có kịp giờ vào lớp không?</p>
-          <strong class="time-summary-main">${shop.fits ? `Kịp · về lớp còn dư ${shop.spareMinutes} phút` : `Không kịp · cần ${shop.totalMinutes} phút, bạn chỉ còn ${data.safe.safeMinutes} phút an toàn`}</strong>
-          <p class="card-sub" style="margin:2px 0 0">${shop.quickestDish ? `Nếu gọi <strong>${escapeHtml(shop.quickestDish)}</strong> (món nhanh nhất): ` : ""}${escapeHtml(timeBreakdown(shop))} = ${shop.totalMinutes}p</p>
-        </div>
+      <div class="detail-actions-3">
+        <a class="btn-secondary" href="${escapeHtml(shop.mapsUrl)}" target="_blank" rel="noopener"><i data-lucide="map-pin" class="icon-xs"></i> Chỉ đường</a>
+        <button type="button" class="btn-primary" id="detail-report-status"><i data-lucide="activity" class="icon-xs"></i> Báo tình hình</button>
+        <button type="button" class="btn-secondary" id="detail-open-review"><i data-lucide="star" class="icon-xs"></i> Đánh giá</button>
       </div>
 
-      <div class="card-actions" style="margin-bottom:12px">
-        <a class="btn-secondary" href="${escapeHtml(shop.mapsUrl)}" target="_blank" rel="noopener" style="text-align:center;text-decoration:none"><i data-lucide="map-pin" class="icon-sm"></i> Chỉ đường</a>
-        <button type="button" class="btn-primary" id="detail-report-status"><i data-lucide="activity" class="icon-sm"></i> Báo tình hình</button>
+      <div class="menu-section-head">
+        <h4 style="margin:0">Thực đơn</h4>
+        <input type="file" id="menu-photo-input" accept="image/*" class="sr-only-input" />
+        <button type="button" class="btn-upload-menu" id="detail-upload-menu"><i data-lucide="camera" class="icon-xs"></i> Tải ảnh thực đơn</button>
       </div>
-
-      <h4>Độ đông &amp; thời gian chờ</h4>
-      <div class="crowd-summary">
-        ${ci ? `<span class="badge ${ci.cls}">${escapeHtml(ci.text)}</span>` : ""}
-        <span class="card-sub">${ci ? escapeHtml(ci.hint) : `Chưa có ai báo tình hình quán lúc này. Tạm tính chờ ${shop.waitEstimateMinutes} phút khi xét kịp giờ.`}</span>
-        ${!shop.crowd?.isLive ? `<button type="button" class="text-link" id="jump-speed-reviews">Xem nhận xét về tốc độ phục vụ (${speedReviews.length})</button>` : ""}
-      </div>
-      <div class="review-list" style="margin-bottom:14px">
-        ${shop.statusUpdates?.length ? shop.statusUpdates.slice(0, 5).map((u) => `
-          <div class="review-item" style="flex-direction:column;align-items:flex-start;gap:4px">
-            <div style="display:flex;justify-content:space-between;width:100%;align-items:center;gap:8px;flex-wrap:wrap">
-              <strong>${escapeHtml(u.userName)}</strong>
-              <span class="badge ${crowdBadgeClass(u.crowdLevel)}">${escapeHtml(u.crowdLevel)} · ~${u.waitMinutes}p · ${timeAgo(u.createdAt)}</span>
-            </div>
-            ${u.note ? `<span class="card-sub">${escapeHtml(u.note)}</span>` : ""}
-          </div>
-        `).join("") : `<p class="card-sub">Chưa có sinh viên nào báo tình hình trực tiếp gần đây.</p>`}
-      </div>
-
-      <h4>Thực đơn: món nào kịp giờ?</h4>
-      ${renderMenu(shop, data.safe.safeMinutes)}
-      <h4 id="detail-review-count">Đánh giá gần đây (${shop.reviews.length})</h4>
+      <div id="detail-menu-photos">${renderMenuPhotos(shop.menuPhotos)}</div>
+      ${renderMenu(shop)}
+      <h4 id="detail-review-count" class="review-section-title">Đánh giá gần đây <span class="review-count-badge">${shop.reviews.length}</span></h4>
+      <div id="detail-review-summary">${renderReviewSummary(shop.reviews)}</div>
       <div class="review-list" id="detail-reviews">
-        ${renderReviews(shop.reviews)}
+        ${renderReviews(shop.reviews, INITIAL_VISIBLE_REVIEWS)}
       </div>
-      <form id="review-form" class="form-stack" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">
-        <h4 style="margin:0">Viết đánh giá của bạn</h4>
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
-          <label class="input-field">Sao <select id="rv-stars"><option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option></select></label>
-          <label class="input-field">Tốc độ <select id="rv-speed"><option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option></select></label>
-          <label class="input-field">Vệ sinh <select id="rv-hygiene"><option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option></select></label>
-        </div>
-        <div class="input-field">
-          <input type="text" id="rv-text" minlength="5" placeholder="Nhận xét ngắn (tối thiểu 5 ký tự)..." required />
-        </div>
-        <label class="input-field">Ảnh đánh giá (tùy chọn, tối đa 250 KB)<input id="rv-photo" type="file" accept="image/jpeg,image/png,image/webp" /></label>
-        <button type="submit" class="btn-primary" id="rv-submit-btn">Gửi đánh giá</button>
-      </form>
+      <div id="detail-reviews-more"></div>
     </div>
   `;
   if (!els.detail.open) {
@@ -1020,7 +1263,32 @@ async function openDetail(id, showSpeedReviews = false, preview = false) {
   }
   renderIcons();
   if (preview) return;
-  bindZoom();
+  let visibleReviewsCount = INITIAL_VISIBLE_REVIEWS;
+  function renderReviewArea() {
+    $("#detail-review-count").innerHTML = `Đánh giá gần đây <span class="review-count-badge">${shop.reviews.length}</span>`;
+    $("#detail-review-summary").innerHTML = renderReviewSummary(shop.reviews);
+    $("#detail-reviews").innerHTML = renderReviews(shop.reviews, visibleReviewsCount);
+    const moreWrap = $("#detail-reviews-more");
+    if (shop.reviews.length > visibleReviewsCount) {
+      const remaining = shop.reviews.length - visibleReviewsCount;
+      moreWrap.innerHTML = `<button type="button" class="btn-reviews-more" id="reviews-more-btn"><span>Xem thêm bình luận (còn ${remaining})</span><i data-lucide="chevron-down" class="icon-sm"></i></button>`;
+      $("#reviews-more-btn").onclick = () => {
+        visibleReviewsCount += REVIEWS_PAGE_SIZE;
+        renderReviewArea();
+      };
+    } else if (shop.reviews.length > INITIAL_VISIBLE_REVIEWS) {
+      moreWrap.innerHTML = `<button type="button" class="btn-reviews-more" id="reviews-collapse-btn"><span>Thu gọn</span><i data-lucide="chevron-up" class="icon-sm"></i></button>`;
+      $("#reviews-collapse-btn").onclick = () => {
+        visibleReviewsCount = INITIAL_VISIBLE_REVIEWS;
+        renderReviewArea();
+      };
+    } else {
+      moreWrap.innerHTML = "";
+    }
+    bindZoom();
+    renderIcons();
+  }
+  renderReviewArea();
   $("#close-detail").onclick = () => els.detail.close();
   $("#detail-cover").onclick = () => openLightbox(shop.image, shop.name);
   if ($("#jump-speed-reviews")) {
@@ -1038,46 +1306,50 @@ async function openDetail(id, showSpeedReviews = false, preview = false) {
     els.detail.close();
     openStatusModal(shop.id);
   };
-  $("#review-form").onsubmit = async (e) => {
-    e.preventDefault();
+  $("#detail-open-review").onclick = () => {
+    openReviewModal(shop, (newReview) => {
+      shop.reviews.unshift(newReview);
+      renderReviewArea();
+    });
+  };
+  const menuPhotoInput = $("#menu-photo-input");
+  $("#detail-upload-menu").onclick = () => {
     if (!state.user) {
-      els.detail.close();
-      showToast("Vui lòng đăng nhập để gửi đánh giá.");
+      showToast("Vui lòng đăng nhập để tải ảnh thực đơn.");
       openAuthModal("login", () => openDetail(shop.id));
       return;
     }
-    const submitBtn = $("#rv-submit-btn");
-    if (submitBtn.disabled) return;
-    submitBtn.disabled = true;
-    const prevText = submitBtn.textContent;
-    submitBtn.textContent = "Đang gửi...";
+    menuPhotoInput.click();
+  };
+  menuPhotoInput.onchange = async () => {
+    const file = menuPhotoInput.files?.[0];
+    if (!file) return;
+    const btn = $("#detail-upload-menu");
+    const prevHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.textContent = "Đang tải...";
     try {
-      const res = await api(`/api/restaurants/${shop.id}/reviews`, {
+      const photo = await reviewPhoto(file);
+      const res = await api(`/api/restaurants/${shop.id}/menu-photos`, {
         method: "POST",
-        body: JSON.stringify({
-          stars: Number($("#rv-stars").value),
-          speed: Number($("#rv-speed").value),
-          hygiene: Number($("#rv-hygiene").value),
-          text: $("#rv-text").value.trim(),
-          photo: await reviewPhoto($("#rv-photo").files[0])
-        })
+        body: JSON.stringify({ photo })
       });
-      if (res.review) {
-        shop.reviews.unshift(res.review);
-        $("#detail-review-count").textContent = `Đánh giá gần đây (${shop.reviews.length})`;
-        $("#detail-reviews").innerHTML = renderReviews(shop.reviews);
-          bindZoom();
-        renderIcons();
+      if (res.menuPhoto) {
+        if (!Array.isArray(shop.menuPhotos)) shop.menuPhotos = [];
+        shop.menuPhotos.unshift(res.menuPhoto);
+        $("#detail-menu-photos").innerHTML = renderMenuPhotos(shop.menuPhotos);
+        bindZoom();
       }
-      $("#rv-text").value = "";
-      $("#rv-photo").value = "";
-      showToast("Cảm ơn bạn đã gửi đánh giá!");
-      refresh().catch(() => {});
+      showToast("Đã tải ảnh thực đơn lên!");
     } catch (err) {
-      showToast(err.message);
+      const msg = err.message === "Not found" ? "Server chưa cập nhật route mới, hãy khởi động lại npm start." : err.message;
+      $("#detail-menu-photos").insertAdjacentHTML("beforeend", `<p class="card-sub" style="color:var(--danger);margin:6px 0">${escapeHtml(msg)}</p>`);
+      showToast(msg);
     } finally {
-      submitBtn.disabled = false;
-      submitBtn.textContent = prevText;
+      menuPhotoInput.value = "";
+      btn.disabled = false;
+      btn.innerHTML = prevHtml;
+      renderIcons();
     }
   };
 }
@@ -1695,7 +1967,7 @@ function renderGroupStepper(activeStep, isHost = true) {
           : ["Chờ chốt quán", "Theo dõi kết quả, trưởng nhóm sẽ chốt quán cho cả nhóm."]
       ];
   return `
-    <div class="group-progress ${collapsed ? "is-collapsed" : ""}">
+    <div class="group-progress">
       <ol class="group-stepper">
         ${steps.map(([title, desc], i) => {
           const num = i + 1;
@@ -1703,11 +1975,10 @@ function renderGroupStepper(activeStep, isHost = true) {
           return `
             <li class="stepper-item ${cls}" ${num === activeStep ? 'aria-current="step"' : ""}>
               <span class="guide-num">${num < activeStep ? "✓" : num}</span>
-              <div><strong>${title}</strong>${collapsed ? "" : `<span class="card-sub">${desc}</span>`}</div>
+              <div><strong>${title}</strong><span class="card-sub">${desc}</span></div>
             </li>`;
         }).join("")}
       </ol>
-      <button type="button" id="toggle-group-guide" class="icon-btn" aria-expanded="${!collapsed}" aria-label="${isEn ? "Toggle guide" : "Hiện hoặc ẩn hướng dẫn từng bước"}"><i data-lucide="${collapsed ? "chevron-down" : "chevron-up"}" class="icon-sm"></i></button>
     </div>
   `;
 }

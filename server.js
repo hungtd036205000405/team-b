@@ -12,6 +12,37 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 4173);
 const PUBLIC_DIR = path.join(__dirname, "public");
 const STORE_PATH = path.join(__dirname, "data", "store.json");
+const MENU_PHOTOS_PATH = path.join(__dirname, "data", "menu-photos.json");
+
+function loadMenuPhotosMap() {
+  try {
+    if (!fs.existsSync(MENU_PHOTOS_PATH)) return {};
+    const parsed = JSON.parse(fs.readFileSync(MENU_PHOTOS_PATH, "utf8"));
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveMenuPhotoEntry(restaurantId, entry) {
+  const map = loadMenuPhotosMap();
+  if (!Array.isArray(map[restaurantId])) map[restaurantId] = [];
+  map[restaurantId].unshift(entry);
+  fs.writeFileSync(MENU_PHOTOS_PATH, JSON.stringify(map, null, 2));
+}
+
+function validateImageDataUrl(photo) {
+  if (!photo || typeof photo !== "string" || photo.length > 350000 ||
+    !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(photo)) {
+    return "Ảnh phải là JPEG, PNG hoặc WebP, tối đa 250 KB.";
+  }
+  const bytes = Buffer.from(photo.split(",")[1], "base64");
+  const valid = photo.startsWith("data:image/jpeg") ? bytes[0] === 255 && bytes[1] === 216 :
+    photo.startsWith("data:image/png") ? bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) :
+    bytes.subarray(0, 4).toString() === "RIFF" && bytes.subarray(8, 12).toString() === "WEBP";
+  if (!valid || bytes.length > 250000) return "Ảnh không hợp lệ hoặc quá lớn.";
+  return null;
+}
 
 // Tọa độ các tòa giảng đường ĐHBK Hà Nội lấy từ OpenStreetMap (© OpenStreetMap contributors).
 export const BUILDINGS = [
@@ -382,7 +413,7 @@ export function publicShop(shop, building, windowInfo, when, returnBuilding = bu
   view.score = scoreOf({ view, shop, maxPrice: Math.max(shop.avgPrice, 1) });
   const reviews = [...shop.reviews].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const source = shop.source || SOURCE_BY_ID.get(shop.id) || null;
-  return { ...view, menu: shop.menu, reviews, sourceNote: source ? SOURCE_NOTES[source] : null };
+  return { ...view, menu: shop.menu, menuPhotos: shop.menuPhotos || [], reviews, sourceNote: source ? SOURCE_NOTES[source] : null };
 }
 
 const SECURITY_HEADERS = {
@@ -977,6 +1008,8 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         if (persistence?.loadStatusUpdates) {
           try { shop.statusUpdates = await persistence.loadStatusUpdates(shop.id); } catch {}
         }
+        const photoMap = loadMenuPhotosMap();
+        shop.menuPhotos = Array.isArray(photoMap[shop.id]) ? photoMap[shop.id] : [];
         const building = BUILDINGS.find((item) => item.id === url.searchParams.get("building")) || BUILDINGS[0];
         const now = url.searchParams.get("now") ? new Date(url.searchParams.get("now")) : new Date();
         const windowInfo = safeWindow(url.searchParams.get("nextClassAt"), now);
@@ -1000,16 +1033,9 @@ export function createRequestHandler(state = loadStore(), options = {}) {
           if (!Number.isInteger(value) || value < 1 || value > 5) return send(res, 400, { error: "Điểm phải từ 1 đến 5." });
         }
         const photo = body.photo || null;
-        if (photo && (typeof photo !== "string" || photo.length > 350000 ||
-          !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(photo))) {
-          return send(res, 400, { error: "Ảnh phải là JPEG, PNG hoặc WebP, tối đa 250 KB." });
-        }
         if (photo) {
-          const bytes = Buffer.from(photo.split(",")[1], "base64");
-          const valid = photo.startsWith("data:image/jpeg") ? bytes[0] === 255 && bytes[1] === 216 :
-            photo.startsWith("data:image/png") ? bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) :
-            bytes.subarray(0, 4).toString() === "RIFF" && bytes.subarray(8, 12).toString() === "WEBP";
-          if (!valid || bytes.length > 250000) return send(res, 400, { error: "Ảnh không hợp lệ hoặc quá lớn." });
+          const imgError = validateImageDataUrl(photo);
+          if (imgError) return send(res, 400, { error: imgError });
         }
         const review = {
           id: idOf("rv"),
@@ -1026,6 +1052,26 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         shop.reviews.push(review);
         if (!persistence) await saveReview(shop.id, review);
         return send(res, 201, { review });
+      }
+      const menuPhotoMatch = url.pathname.match(/^\/api\/restaurants\/([^/]+)\/menu-photos$/);
+      if (menuPhotoMatch && req.method === "POST") {
+        const { user } = await getCurrentUser(req);
+        if (enforceAuth && !user) return send(res, 401, { error: "Vui lòng đăng nhập để tải ảnh thực đơn." });
+        const shop = state.restaurants.find((item) => item.id === menuPhotoMatch[1]);
+        if (!shop) return notFound(res);
+        const body = await readBody(req);
+        const imgError = validateImageDataUrl(body.photo);
+        if (imgError) return send(res, 400, { error: imgError });
+        const entry = {
+          id: idOf("mp"),
+          photo: body.photo,
+          author: user?.displayName || "Thành viên",
+          createdAt: new Date().toISOString()
+        };
+        saveMenuPhotoEntry(shop.id, entry);
+        if (!Array.isArray(shop.menuPhotos)) shop.menuPhotos = [];
+        shop.menuPhotos.unshift(entry);
+        return send(res, 201, { menuPhoto: entry });
       }
       if (url.pathname === "/api/groups" && req.method === "POST") {
         const { user } = await getCurrentUser(req);

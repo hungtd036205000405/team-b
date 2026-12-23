@@ -1756,3 +1756,802 @@ html.present-mode .shop-name-btn, html.present-mode .btn-vote { font-size: 16px;
 .confirm-ask div { display: flex; gap: 8px; }
 html.present-mode .confirm-ask { font-size: 18px; }
 @media (min-width: 768px) { .class-pick .field-compact:nth-child(3) { width: 156px; } }
+
+/* ===== Khung màn hình điện thoại & thẻ bấm trực tiếp ===== */
+.badge.neutral {
+  background: var(--surface-2);
+  color: var(--muted);
+  border-color: var(--border);
+}
+
+.card-clickable {
+  cursor: pointer;
+  transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition);
+}
+.card-clickable:hover {
+  border-color: var(--primary-border);
+  box-shadow: var(--shadow);
+  transform: translateY(-1px);
+}
+.card-clickable:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.iphone-status-bar {
+  display: none;
+}
+
+@media (min-width: 480px) {
+  html {
+    background: linear-gradient(135deg, #cbd5e1 0%, #e2e8f0 50%, #cbd5e1 100%);
+    height: 100vh;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+  }
+  body {
+    width: 420px;
+    max-width: calc(100vw - 24px);
+    height: min(880px, calc(100vh - 24px));
+    min-height: 0;
+    margin: 0;
+    border: 9px solid #1c1c1e;
+    border-radius: 52px;
+    box-shadow:
+      0 0 0 2px #52525b,
+      0 28px 70px rgba(15, 23, 42, 0.34);
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(15, 23, 42, 0.22) transparent;
+    padding-bottom: 20px;
+  }
+  body::-webkit-scrollbar {
+    width: 4px;
+  }
+  body::-webkit-scrollbar-thumb {
+    background: rgba(15, 23, 42, 0.22);
+    border-radius: 999px;
+  }
+  .iphone-status-bar {
+    position: sticky;
+    top: 0;
+    z-index: 35;
+    height: 46px;
+    padding: 8px 24px 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--surface);
+    user-select: none;
+  }
+  .iphone-time {
+    width: 46px;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+  .dynamic-island {
+    width: 118px;
+    height: 30px;
+    border-radius: 999px;
+    background: #000;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding-right: 10px;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+  .dynamic-island-cam {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #334155, #020617 70%);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+  .iphone-indicators {
+    width: 46px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .iphone-signal {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 1.5px;
+    height: 10px;
+  }
+  .iphone-signal i {
+    display: block;
+    width: 2.5px;
+    background: var(--text);
+    border-radius: 1px;
+  }
+  .iphone-signal i:nth-child(1) { height: 3px; }
+  .iphone-signal i:nth-child(2) { height: 5px; }
+  .iphone-signal i:nth-child(3) { height: 7.5px; }
+  .iphone-signal i:nth-child(4) { height: 10px; }
+  .iphone-battery {
+    position: relative;
+    width: 20px;
+    height: 10px;
+    border: 1.5px solid var(--text);
+    border-radius: 3px;
+    padding: 1px;
+  }
+  .iphone-battery::after {
+    content: "";
+    position: absolute;
+    right: -3.5px;
+    top: 2px;
+    width: 2px;
+    height: 4px;
+    background: var(--text);
+    border-radius: 0 1px 1px 0;
+  }
+  .iphone-battery i {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: var(--text);
+    border-radius: 1px;
+  }
+  .topbar {
+    top: 46px;
+    border-radius: 0;
+  }
+  .topbar-inner {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 12px;
+  }
+  .desktop-nav {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+  }
+  .desktop-nav .nav-pill {
+    flex: 1;
+    justify-content: center;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .app-footer {
+    border-radius: 0 0 42px 42px;
+  }
+  .filters-drawer {
+    max-width: 402px;
+    height: min(862px, calc(100vh - 42px));
+    margin: auto;
+    border-radius: 42px;
+    overflow: hidden;
+  }
+  .bottom-nav {
+    max-width: 402px;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: max(12px, calc((100vh - 880px) / 2 + 9px));
+    border-radius: 0 0 42px 42px;
+  }
+  dialog.sheet-modal {
+    width: min(382px, 92vw);
+  }
+  .toast {
+    max-width: 368px;
+    bottom: max(32px, calc((100vh - 880px) / 2 + 28px));
+  }
+}
+
+/* Giữ bố cục 1 cột kiểu điện thoại ngay cả khi mở trên màn hình lớn */
+.best-grid,
+.shop-rows,
+.cards-grid,
+.form-grid,
+.create-grid,
+.room-grid,
+.landing-view {
+  grid-template-columns: 1fr;
+}
+.room-shops,
+.room-results {
+  order: initial;
+  position: static;
+}
+.context-card {
+  flex-direction: column;
+  align-items: stretch;
+}
+.class-pick,
+html.present-mode .class-pick {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 8px;
+}
+.class-pick .field-compact,
+.class-pick .field-compact:nth-child(3),
+.class-pick #custom-class-field {
+  width: auto;
+}
+.class-pick > :nth-child(3) {
+  grid-column: auto;
+}
+.class-pick > #custom-class-field,
+.class-pick > .btn-soft {
+  grid-column: 1 / -1;
+}
+.quick-chips {
+  flex-wrap: wrap;
+}
+.quick-chips .list-meta {
+  flex-basis: 100%;
+  white-space: normal;
+}
+.winner-card {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+.winner-card img {
+  width: 100%;
+  height: 140px;
+}
+.present-btn,
+.brand-sub {
+  display: none;
+}
+html.present-mode .app-main,
+html.present-mode .topbar-inner {
+  max-width: 100%;
+}
+html.present-mode dialog.sheet-modal {
+  width: min(388px, 94vw);
+}
+
+/* ===== Thiết kế lại danh sách & thẻ đánh giá ===== */
+.review-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0 12px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #111827;
+}
+.review-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #f3f4f6;
+  color: #4b5563;
+  font-size: 12px;
+  font-weight: 600;
+}
+.review-list {
+  gap: 12px;
+  margin: 0;
+}
+.review-card {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: box-shadow var(--transition), border-color var(--transition);
+}
+.review-card:hover {
+  border-color: #d1d5db;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+}
+.review-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.review-author-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.review-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.review-author-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.review-author-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.review-author-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: #111827;
+  line-height: 1.3;
+}
+.review-sample-tag {
+  font-size: 11px;
+  font-weight: 500;
+  color: #6b7280;
+  background: #f3f4f6;
+  padding: 1px 7px;
+  border-radius: 999px;
+  line-height: 1.4;
+}
+.review-time {
+  font-size: 12px;
+  color: #6b7280;
+  line-height: 1.3;
+}
+.review-rating-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #111827;
+  font-size: 13px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.review-star-icon {
+  color: #f59e0b;
+  fill: #f59e0b;
+}
+.review-body {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #1f2937;
+  word-break: break-word;
+}
+.review-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid #f3f4f6;
+}
+.review-metric-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f3f4f6;
+  color: #4b5563;
+  font-size: 12px;
+  font-weight: 500;
+}
+.review-summary-card {
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 12px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 16px;
+}
+.review-summary-overall {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding-right: 16px;
+  border-right: 1px solid #e5e7eb;
+  min-width: 92px;
+}
+.review-summary-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.review-summary-score strong {
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1;
+  color: #111827;
+}
+.review-summary-count {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #6b7280;
+  white-space: nowrap;
+}
+.review-summary-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.review-bar-row {
+  display: grid;
+  grid-template-columns: 50px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.review-bar-label {
+  color: #4b5563;
+  font-weight: 500;
+}
+.review-bar-track {
+  height: 7px;
+  border-radius: 999px;
+  background: #e5e7eb;
+  overflow: hidden;
+}
+.review-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #f59e0b;
+  transition: width 250ms ease;
+}
+.review-bar-val {
+  font-weight: 600;
+  color: #111827;
+  min-width: 34px;
+  text-align: right;
+}
+@media (max-width: 360px) {
+  .review-summary-card {
+    grid-template-columns: 1fr;
+  }
+  .review-summary-overall {
+    padding-right: 0;
+    padding-bottom: 12px;
+    border-right: 0;
+    border-bottom: 1px solid #e5e7eb;
+  }
+}
+.btn-reviews-more {
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  color: #374151;
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.btn-reviews-more:hover {
+  background: #f9fafb;
+  border-color: #d1d5db;
+  color: #111827;
+}
+
+/* ===== 3 nút chi tiết quán & pop-up đánh giá 5 sao ===== */
+.detail-actions-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.detail-actions-3 > a,
+.detail-actions-3 > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 9px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.star-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+}
+.star-picker-row {
+  display: grid;
+  grid-template-columns: 64px 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+.star-picker-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #111827;
+}
+.star-picker-stars {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.star-btn {
+  border: 0;
+  background: transparent;
+  padding: 3px;
+  border-radius: 6px;
+  color: #d1d5db;
+  display: grid;
+  place-items: center;
+  transition: transform var(--transition), color var(--transition);
+}
+.star-btn:hover {
+  transform: scale(1.12);
+}
+.star-btn.active {
+  color: #f59e0b;
+}
+.star-btn.active svg {
+  fill: #f59e0b;
+}
+.star-picker-val {
+  font-size: 12px;
+  font-weight: 600;
+  color: #4b5563;
+  min-width: 28px;
+  text-align: right;
+}
+.review-textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 14px;
+  line-height: 1.45;
+  resize: vertical;
+}
+.review-textarea:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.sr-only-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.photo-upload-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1.5px dashed #cbd5e1;
+  background: #f8fafc;
+  cursor: pointer;
+  transition: border-color var(--transition), background-color var(--transition);
+}
+.photo-upload-box:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+.photo-upload-box.has-file {
+  border-style: solid;
+  border-color: var(--primary-border);
+  background: var(--primary-soft);
+}
+.photo-upload-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+.photo-upload-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.photo-upload-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.photo-upload-text strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: #111827;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.photo-upload-text small {
+  font-size: 11px;
+  color: #64748b;
+}
+.photo-upload-clear {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.photo-upload-clear:hover {
+  background: #fee2e2;
+  border-color: #fecaca;
+  color: #dc2626;
+}
+
+/* ===== Tiêu đề thực đơn & ảnh thực đơn ===== */
+.menu-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 14px 0 10px;
+}
+.btn-upload-menu {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--primary-border);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.btn-upload-menu:hover {
+  background: #d1fae5;
+}
+.menu-photos-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.menu-photo-card {
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface-2);
+  aspect-ratio: 4 / 3;
+}
+.menu-photo-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* ===== Sửa tràn ngang & làm đẹp giao diện Nhóm ăn ===== */
+.group-panel,
+.group-panel > *,
+.room-grid,
+.room-grid > *,
+.create-grid,
+.create-grid > *,
+.form-stack,
+.input-field {
+  min-width: 0;
+  max-width: 100%;
+}
+.input-field input,
+.input-field select,
+.search-bar-row input {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.group-progress {
+  padding: 12px 14px;
+}
+.group-progress .group-stepper {
+  grid-template-columns: 1fr !important;
+  gap: 8px;
+}
+.group-progress .stepper-item {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  text-align: left;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+.group-progress .stepper-item .guide-num {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.group-progress .stepper-item strong {
+  display: block;
+  font-size: 13px;
+  line-height: 1.3;
+  margin-bottom: 2px;
+}
+.group-progress .stepper-item .card-sub {
+  font-size: 12px;
+  line-height: 1.4;
+}
+.group-progress.is-collapsed .group-stepper {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 6px;
+}
+.group-progress.is-collapsed .stepper-item {
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 8px 6px;
+  gap: 4px;
+}
+.group-progress.is-collapsed .stepper-item strong {
+  font-size: 11px;
+  line-height: 1.25;
+}
+.group-panel .panel-card {
+  padding: 16px;
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+}
+.group-panel .panel-card h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+.group-panel .search-bar-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.group-panel .search-bar-row button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.vote-item {
+  flex-wrap: wrap;
+}
+.vote-item > div {
+  min-width: 0;
+  flex: 1 1 180px;
+}
