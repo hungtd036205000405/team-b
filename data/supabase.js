@@ -29,6 +29,8 @@ function toRestaurantRow(shop) {
     eat_minutes: shop.eatMinutes,
     service_minutes: shop.serviceMinutes,
     crowd_source: shop.crowdSource,
+    crowd_updated_at: shop.crowdUpdatedAt || null,
+    crowd_profile: shop.crowdProfile || [],
     image: shop.image,
     menu: shop.menu,
     is_demo: Boolean(shop.isDemo)

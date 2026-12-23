@@ -162,13 +162,11 @@
       </section>
 
       <!-- Context Banner -->
-      <section class="context-card" aria-label="Giờ học tiếp theo">
-        <div class="context-info" id="banner-copy">Chọn tòa nhà và giờ vào lớp để tính thời gian an toàn.</div>
+      <section class="context-card" aria-label="Vị trí và giờ học">
         <div class="class-pick">
-          <label class="field-compact"><span><i data-lucide="map-pin"></i>Đang ở</span><select id="building"></select></label>
-          <label class="field-compact"><span><i data-lucide="navigation"></i>Lớp tiếp theo ở</span><select id="return-building"><option value="">Cùng tòa</option></select></label>
+          <label class="field-compact"><span><i data-lucide="map-pin"></i>Vị trí hiện tại</span><select id="building"></select></label>
           <label class="field-compact"><span><i data-lucide="clock"></i>Vào lớp lúc</span><select id="class-slot"></select></label>
-          <label class="field-compact" id="custom-class-field" hidden><span><i data-lucide="calendar"></i>Ngày giờ cụ thể</span><input id="next-class" type="datetime-local" /></label>
+          <input id="next-class" type="hidden" />
         </div>
       </section>
 
@@ -191,7 +189,6 @@
         <div class="quick-chips" role="group" aria-label="Lọc nhanh">
           <button type="button" class="chip active" data-chip="all">Tất cả</button>
           <button type="button" class="chip" data-chip="quiet">Vắng khách</button>
-          <button type="button" class="chip" data-chip="cheap">Dưới 35k</button>
           <button type="button" class="chip" data-chip="near">Gần nhất</button>
           <p class="list-meta" id="list-meta"></p>
         </div>
@@ -240,14 +237,12 @@
               <option value="4.5">Từ 4.5 sao</option>
             </select>
           </label>
-          <label class="range-field">
-            <span>Tổng thời gian tối đa: <strong id="minutes-label"></strong></span>
-            <input id="minutes" type="range" min="20" max="180" step="5" value="90" />
-          </label>
+          <input id="minutes" type="hidden" value="180" />
+          <span id="minutes-label" hidden></span>
           <label class="select-field">
             <span>Sắp xếp theo</span>
             <select id="sort">
-              <option value="score">Gợi ý phù hợp nhất</option>
+              <option value="score">Vắng &amp; gần nhất (mặc định)</option>
               <option value="distance">Khoảng cách gần nhất</option>
               <option value="price">Giá thấp đến cao</option>
               <option value="rating">Đánh giá cao nhất</option>

@@ -434,7 +434,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   left: 10px;
   right: 10px;
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 6px;
   pointer-events: none;
 }
@@ -1490,7 +1490,7 @@ dialog.sheet-modal::backdrop {
 .tour-overlay[aria-busy="true"] .tour-actions { pointer-events: none; }
 #detail[data-tour-preview] { position: fixed; inset: 0; margin: auto; z-index: 90; background: var(--surface); color: var(--text); }
 /* ===== Core demo flow: gợi ý, thời gian an toàn, độ đông, nhóm ===== */
-.card-badges { flex-wrap: wrap; justify-content: flex-start; }
+.card-badges { flex-wrap: wrap; justify-content: flex-end; }
 .card.is-best { border-color: var(--primary-border, #a7f3d0); box-shadow: 0 0 0 1px var(--primary-border, #a7f3d0), var(--shadow-sm); }
 .badge.best { background: var(--warn-soft); color: var(--warn-text); border-color: var(--warn-border); }
 .badge.unknown { background: var(--surface-2); color: var(--muted); border-color: var(--border); border-style: dashed; }

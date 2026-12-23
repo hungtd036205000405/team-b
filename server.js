@@ -180,7 +180,7 @@ export function crowdAt(shop, when) {
     Number.isFinite(slot.waitMinutes) && slot.waitMinutes >= 0 && slot.waitMinutes <= 120);
   if (profile && Number.isFinite(Date.parse(shop.crowdUpdatedAt))) {
     return { level: profile.level, waitMinutes: profile.waitMinutes, reliable: true, isLive: false,
-      source: shop.crowdSource, updatedAt: shop.crowdUpdatedAt };
+      note: profile.note || "", source: shop.crowdSource, updatedAt: shop.crowdUpdatedAt };
   }
   let level;
   let waitMinutes;
@@ -337,27 +337,46 @@ export function buildRestaurantView(shop, building, windowInfo, filters, when) {
  * Thứ tự gắn nhãn "Gợi ý tốt nhất" (dùng chung cho cá nhân và nhóm): chỉ quán ăn bữa chính;
  * quán "an toàn" (dư >= 12 phút) xếp theo điểm phù hợp, rồi mới đến quán sát giờ, quán dư nhiều hơn đứng trước.
  */
+function availabilityTier(crowd) {
+  if (!crowd?.reliable) return 1;
+  if (crowd.level === "Hết bàn") return 2;
+  return 0;
+}
+
+function crowdRank(crowd) {
+  if (!crowd?.reliable) return 4;
+  if (crowd.level === "Vắng" || crowd.level === "Ít") return 0;
+  if (crowd.level === "Vừa" || crowd.level === "Trung bình") return 1;
+  if (crowd.level === "Đông") return 2;
+  return 3;
+}
+
 function rankForBest(views) {
   return views
     .filter((view) => !/tráng miệng|đồ uống/i.test(view.category))
     .sort((a, b) =>
-      (a.safety === "safe" ? 0 : 1) - (b.safety === "safe" ? 0 : 1) ||
-      (a.safety === "safe" ? b.score - a.score : b.marginMinutes - a.marginMinutes) ||
-      a.walkMinutes - b.walkMinutes);
+      availabilityTier(a.crowd) - availabilityTier(b.crowd) ||
+      a.distanceMeters - b.distanceMeters ||
+      crowdRank(a.crowd) - crowdRank(b.crowd) ||
+      b.score - a.score);
 }
 
 export function queryRestaurants(state, params, now = new Date()) {
-  const building = BUILDINGS.find((item) => item.id === params.building) || BUILDINGS[0];
+  const fallbackBuilding = BUILDINGS.find((item) => item.id === params.building) || BUILDINGS[0];
+  const hasGps = Number.isFinite(Number(params.lat)) && Number.isFinite(Number(params.lng)) && params.lat !== undefined && params.lng !== undefined && params.lat !== "" && params.lng !== "";
+  const building = hasGps
+    ? { id: fallbackBuilding.id, name: "Vị trí hiện tại", lat: Number(params.lat), lng: Number(params.lng) }
+    : fallbackBuilding;
   const windowInfo = safeWindow(params.nextClassAt, now);
   const filters = {
-    returnBuilding: BUILDINGS.find(item => item.id === params.returnBuilding) || building,
+    returnBuilding: BUILDINGS.find(item => item.id === params.returnBuilding) || fallbackBuilding,
     maxDistanceM: numberOr(params.maxDistanceM, 2000),
     maxPrice: numberOr(params.maxPrice, 120000),
     minRating: numberOr(params.minRating, 0),
     maxTotalMinutes: numberOr(params.maxTotalMinutes, 180)
   };
   const when = params.at ? new Date(params.at) : now;
-  let excludedByTime = 0;
+  const excludedByTime = 0;
   let excludedByFilter = 0;
   const views = [];
   for (const shop of state.restaurants) {
@@ -370,16 +389,12 @@ export function queryRestaurants(state, params, now = new Date()) {
       excludedByFilter += 1;
       continue;
     }
-    if (!view.fits) {
-      excludedByTime += 1;
-      continue;
-    }
     views.push(view);
   }
   const ranked = rankForBest(views);
   ranked.slice(0, 3).forEach((view) => {
     view.best = true;
-    view.recommendationReason = `Cách ${view.distanceMeters}m, trong ngân sách, dự kiến dư ${view.marginMinutes} phút`;
+    view.recommendationReason = `Cách ${view.distanceMeters}m, trong ngân sách`;
   });
   const sort = params.sort || "score";
   views.sort((a, b) => compareSort(a, b, sort));
@@ -395,11 +410,13 @@ export function queryRestaurants(state, params, now = new Date()) {
 }
 
 function compareSort(a, b, sort) {
-  if (sort === "distance") return a.distanceMeters - b.distanceMeters || b.score - a.score;
-  if (sort === "price") return a.avgPrice - b.avgPrice || b.score - a.score;
-  if (sort === "rating") return b.rating - a.rating || b.score - a.score;
-  // Mặc định: quán "Gợi ý tốt nhất" luôn đứng đầu, để thứ tự danh sách khớp với nhãn.
-  return Number(b.best) - Number(a.best) || b.score - a.score || a.walkMinutes - b.walkMinutes;
+  const tierDiff = availabilityTier(a.crowd) - availabilityTier(b.crowd);
+  if (tierDiff !== 0) return tierDiff;
+  if (sort === "distance") return a.distanceMeters - b.distanceMeters || crowdRank(a.crowd) - crowdRank(b.crowd);
+  if (sort === "price") return a.avgPrice - b.avgPrice || a.distanceMeters - b.distanceMeters || crowdRank(a.crowd) - crowdRank(b.crowd);
+  if (sort === "rating") return b.rating - a.rating || a.distanceMeters - b.distanceMeters || crowdRank(a.crowd) - crowdRank(b.crowd);
+  // Mặc định: đưa Chưa cập nhật & Hết bàn xuống dưới; các quán còn lại xếp theo khoảng cách trước, sau đó theo độ đông (vắng trước, đông sau).
+  return a.distanceMeters - b.distanceMeters || crowdRank(a.crowd) - crowdRank(b.crowd) || b.score - a.score;
 }
 
 function numberOr(value, fallback) {
@@ -1261,42 +1278,40 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         publish(group.code, payload);
         return send(res, 200, payload);
       }
-      // Keep the old reset URL compatible with clients that still use it.
-      // Completing a meal permanently closes the room.
+      // Kết thúc bữa ăn: giữ lại phòng và thành viên, đặt lại trạng thái để bình chọn lượt mới.
       const finishMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/(finish|reset)$/);
       if (finishMatch && req.method === "POST") {
         const group = await findGroup(finishMatch[1], true);
         if (!group) return notFound(res);
         const body = await readBody(req);
         const { user } = await getCurrentUser(req);
-        if (memberFor(group, user, body)?.id !== group.hostId) return send(res, 403, { error: "Chỉ trưởng nhóm được kết thúc phòng." });
-        if (group.status === "closed") {
-          return send(res, 200, { code: group.code, status: "closed", closedAt: group.closedAt });
+        if (memberFor(group, user, body)?.id !== group.hostId) return send(res, 403, { error: "Chỉ trưởng nhóm được mở lại bình chọn." });
+        if (group.status === "open") {
+          return send(res, 200, groupPayload(state, group));
         }
-        if (group.status !== "confirmed") return send(res, 409, { error: "Cần chốt quán trước khi kết thúc phòng." });
-        const closed = { ...group, status: "closed", closedAt: new Date().toISOString() };
+        if (group.status !== "confirmed") return send(res, 409, { error: "Cần chốt quán trước khi kết thúc lượt ăn." });
+        const reopened = {
+          ...group,
+          status: "open",
+          winnerId: null,
+          winner: null,
+          closedAt: null,
+          votes: [],
+          voteDeadline: new Date(Date.now() + 15 * 60000).toISOString()
+        };
         const index = state.groups.findIndex(item => item.code === group.code);
-        if (!persistence) state.groups[index] = closed;
+        if (!persistence) state.groups[index] = reopened;
         try {
-          await saveGroup(closed);
+          await saveGroup(reopened);
         } catch (error) {
           if (!persistence) state.groups[index] = group;
-          // A request from another server may have closed this room meanwhile.
-          if (error.status === 410) {
-            const latest = await findGroup(group.code, true);
-            if (latest?.status === "closed") {
-              return send(res, 200, { code: latest.code, status: "closed", closedAt: latest.closedAt });
-            }
-          }
           throw error;
         }
         const cachedIndex = state.groups.findIndex(item => item.code === group.code);
-        if (cachedIndex >= 0) state.groups[cachedIndex] = closed;
-        else state.groups.push(closed);
-        const payload = { code: closed.code, status: "closed", closedAt: closed.closedAt };
+        if (cachedIndex >= 0) state.groups[cachedIndex] = reopened;
+        else state.groups.push(reopened);
+        const payload = groupPayload(state, reopened);
         publish(group.code, payload);
-        for (const client of streams.get(group.code) || []) client.end();
-        streams.delete(group.code);
         return send(res, 200, payload);
       }
       const streamMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/stream$/);

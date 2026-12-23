@@ -107,7 +107,22 @@ function sampleReviews(id, rows) {
   }));
 }
 
+const SAMPLE_CROWD_PRESETS = [
+  { level: "Vắng", waitMinutes: 2, note: "Còn 12 chỗ" },
+  { level: "Vừa", waitMinutes: 5, note: "Còn 5 bàn" },
+  { level: "Đông", waitMinutes: 10, note: "Còn 2 chỗ" },
+  { level: "Vắng", waitMinutes: 3, note: "Còn 8 bàn" },
+  { level: "Vừa", waitMinutes: 6, note: "Còn 4 bàn" },
+  { level: "Hết bàn", waitMinutes: 15, note: "0 chỗ" },
+  { level: "Vắng", waitMinutes: 2, note: "Còn 10 chỗ" },
+  { level: "Đông", waitMinutes: 11, note: "Còn 1 bàn" },
+  { level: "Vừa", waitMinutes: 5, note: "Còn 6 chỗ" },
+  null
+];
+let crowdSeq = 0;
+
 function shop({ id, name, category, address, lat, lng, avgPrice, eatMinutes, serviceMinutes, image, menu, reviews, source }) {
+  const preset = SAMPLE_CROWD_PRESETS[crowdSeq++ % SAMPLE_CROWD_PRESETS.length];
   return {
     id,
     name,
@@ -118,7 +133,9 @@ function shop({ id, name, category, address, lat, lng, avgPrice, eatMinutes, ser
     avgPrice,
     eatMinutes,
     serviceMinutes,
-    crowdSource: "time-slot-estimate",
+    crowdSource: preset ? "Khảo sát mẫu tại quán" : "time-slot-estimate",
+    crowdUpdatedAt: preset ? "2026-12-23T04:30:00.000Z" : null,
+    crowdProfile: preset ? [{ startHour: 0, endHour: 24, level: preset.level, waitMinutes: preset.waitMinutes, note: preset.note }] : [],
     source,
     image,
     menu: menu.map(([mid, mname, price, description, mimg]) => {

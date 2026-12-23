@@ -1,6 +1,6 @@
 // Giờ bắt đầu tiết 1 đến tiết 12 theo khung giờ chuẩn của trường.
 const PERIODS = ["06:45", "07:30", "08:25", "09:20", "10:15", "11:00", "12:30", "13:15", "14:10", "15:05", "16:00", "16:45"];
-const FILTER_KEY = "team-b-filters";
+const FILTER_KEY = "team-b-filters-v2";
 const CLASS_KEY = "team-b-class";
 const SESSION_KEY = "team-b-session";
 const MY_GROUPS_KEY = "team-b-my-groups";
@@ -108,10 +108,8 @@ const $ = (sel) => document.querySelector(sel);
 
 const els = {
   building: $("#building"),
-  returnBuilding: $("#return-building"),
   nextClass: $("#next-class"),
   classSlot: $("#class-slot"),
-  bannerCopy: $("#banner-copy"),
   searchInput: $("#search-input"),
   distance: $("#distance"),
   distanceLabel: $("#distance-label"),
@@ -202,10 +200,13 @@ async function init() {
     }
 
     state.buildings = buildingData.buildings || [];
-    els.building.innerHTML = state.buildings.map((b) => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join("");
-    els.returnBuilding.innerHTML = '<option value="">Cùng tòa</option>' + els.building.innerHTML;
-    if (savedClass?.building) els.building.value = savedClass.building;
-    if (savedClass?.returnBuilding) els.returnBuilding.value = savedClass.returnBuilding;
+    const buildingOptions = state.buildings.map((b) => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join("");
+    els.building.innerHTML = `<option value="__gps__">📍 Định vị hiện tại (GPS)</option>${buildingOptions}`;
+    if (savedClass?.building && state.buildings.some((b) => b.id === savedClass.building)) {
+      els.building.value = savedClass.building;
+    } else if (state.buildings[0]) {
+      els.building.value = state.buildings[0].id;
+    }
     const savedTime = savedClass?.nextClassAt ? Date.parse(savedClass.nextClassAt) : NaN;
     els.nextClass.value = Number.isFinite(savedTime) && savedTime > Date.now() + 35 * 60000
       ? savedClass.nextClassAt
@@ -442,23 +443,28 @@ function bind() {
     };
   });
 
-  [els.building, els.returnBuilding, els.nextClass, els.distance, els.price, els.rating, els.minutes, els.sort].forEach((el) => {
+  [els.nextClass, els.distance, els.price, els.rating, els.minutes, els.sort].forEach((el) => {
     el.onchange = () => {
       paintFilterLabels();
       savePreferences();
       refresh();
-      if ([els.building, els.returnBuilding, els.nextClass].includes(el)) shareSchedule();
+      if (el === els.nextClass) shareSchedule();
     };
   });
 
-  els.classSlot.onchange = () => {
-    if (els.classSlot.value === "custom") {
-      renderClassSlots(true);
-      els.nextClass.focus();
+  els.building.onchange = () => {
+    if (els.building.value === "__gps__") {
+      requestCurrentGps();
       return;
     }
+    state.gps = null;
+    savePreferences();
+    refresh();
+    shareSchedule();
+  };
+
+  els.classSlot.onchange = () => {
     els.nextClass.value = els.classSlot.value;
-    renderClassSlots();
     savePreferences();
     refresh();
     shareSchedule();
@@ -538,10 +544,57 @@ function renderAuthUI() {
   if (state.tab === "account") renderAccountPanel();
 }
 
+function effectiveBuildingId() {
+  if (els.building.value === "__gps__") {
+    return state.gps?.nearestId || state.buildings[0]?.id || "D9";
+  }
+  return els.building.value || "D9";
+}
+
+function findNearestBuilding(lat, lng) {
+  let best = state.buildings[0] || { id: "D9", name: "Nhà D9" };
+  let minD = Infinity;
+  for (const b of state.buildings) {
+    if (typeof b.lat !== "number" || typeof b.lng !== "number") continue;
+    const d = (b.lat - lat) ** 2 + (b.lng - lng) ** 2;
+    if (d < minD) { minD = d; best = b; }
+  }
+  return best;
+}
+
+function requestCurrentGps() {
+  const fallbackId = state.gps?.nearestId || state.buildings[0]?.id || "D9";
+  if (!navigator.geolocation) {
+    showToast("Trình duyệt không hỗ trợ định vị GPS.");
+    els.building.value = fallbackId;
+    return;
+  }
+  showToast("Đang lấy vị trí hiện tại...");
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      const nearest = findNearestBuilding(lat, lng);
+      state.gps = { lat, lng, nearestId: nearest.id };
+      const gpsOpt = els.building.querySelector('option[value="__gps__"]');
+      if (gpsOpt) gpsOpt.textContent = `📍 Vị trí hiện tại (gần ${nearest.name})`;
+      savePreferences();
+      refresh();
+      shareSchedule();
+    },
+    () => {
+      showToast("Không lấy được GPS. Hãy kiểm tra quyền vị trí trên trình duyệt.");
+      els.building.value = fallbackId;
+    },
+    { enableHighAccuracy: true, timeout: 8000 }
+  );
+}
+
 async function refresh() {
+  const buildingId = effectiveBuildingId();
   const params = new URLSearchParams({
-    building: els.building.value || "D9",
-    returnBuilding: els.returnBuilding.value || els.building.value,
+    building: buildingId,
+    returnBuilding: buildingId,
     nextClassAt: new Date(els.nextClass.value).toISOString(),
     maxDistanceM: els.distance.value,
     maxPrice: els.price.value,
@@ -549,6 +602,10 @@ async function refresh() {
     maxTotalMinutes: els.minutes.value,
     sort: els.sort.value
   });
+  if (els.building.value === "__gps__" && state.gps) {
+    params.set("lat", String(state.gps.lat));
+    params.set("lng", String(state.gps.lng));
+  }
   const result = await api(`/api/restaurants?${params}`);
   if (state.tour) return;
   state.result = result;
@@ -557,23 +614,7 @@ async function refresh() {
 }
 
 function updateCountdown() {
-  if (!state.result) return;
-  const safe = state.result.safe;
-  const target = new Date(safe.nextClassAt).getTime();
-  const diffSec = Math.max(0, Math.floor((target - Date.now()) / 1000));
-  const h = Math.floor(diffSec / 3600);
-  const m = Math.floor((diffSec % 3600) / 60);
-  const s = diffSec % 60;
-  const clock = h > 0 ? `${h}h${String(m).padStart(2, "0")}p` : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-  const returnId = els.returnBuilding.value || els.building.value;
-  const classBuilding = state.buildings.find((b) => b.id === returnId)?.name || state.result.building.name;
-  const safeMinutes = Math.max(0, Math.floor(diffSec / 60) - safe.bufferMinutes);
-  els.contextCard.classList.toggle("is-tight", safeMinutes < 20);
-  els.bannerCopy.innerHTML = diffSec > 0
-    ? `<strong class="countdown-strong">${clock}</strong>
-       <div><p class="context-title">nữa vào lớp ở ${escapeHtml(classBuilding)}</p>
-       <p class="card-sub"><strong>${safeMinutes} phút ăn an toàn</strong>, đã trừ ${safe.bufferMinutes} phút dự phòng</p></div>`
-    : `<div><p class="context-title">Đã đến giờ vào lớp ở ${escapeHtml(classBuilding)}</p><p class="card-sub">Chọn giờ vào lớp tiếp theo để xem quán kịp giờ.</p></div>`;
+  // Đã bỏ banner đếm ngược theo yêu cầu giao diện gọn nhẹ.
 }
 
 function openLightbox(src, alt = "") {
@@ -634,9 +675,14 @@ function timeBar(shop) {
     </div>`;
 }
 
+function formatDistance(meters) {
+  const m = Number(meters || 0);
+  return m >= 1000 ? `${(m / 1000).toFixed(1).replace(/\.0$/, "")}km` : `${Math.round(m)}m`;
+}
+
 function shopFacts(shop) {
   return `<p class="shop-facts">
-    <span><i data-lucide="footprints" class="icon-xs"></i> ${shop.walkMinutes}p đi bộ</span>
+    <span><i data-lucide="footprints" class="icon-xs"></i> ${formatDistance(shop.distanceMeters)} · ${shop.walkMinutes}p đi bộ</span>
     <span><i data-lucide="wallet" class="icon-xs"></i> ~${formatPrice(shop.avgPrice)}</span>
     <span><i data-lucide="star" class="icon-xs"></i> ${shop.rating || "–"} (${shop.reviewCount || 0} đánh giá)</span>
   </p>`;
@@ -680,10 +726,6 @@ function renderBestCard(shop) {
       </div>
       <div class="card-body">
         <h4 class="card-title">${escapeHtml(shop.name)}</h4>
-        <div class="card-verdict ${shop.safety}">
-          <span class="verdict-num">${shop.spareMinutes}<small>phút dư</small></span>
-          <span><strong>${shop.safety === "safe" ? "Kịp giờ" : "Sát giờ"}</strong>${shop.quickestDish ? `<span class="verdict-dish">nếu gọi ${escapeHtml(shop.quickestDish)}</span>` : ""}</span>
-        </div>
         ${shopFacts(shop)}
         <p class="card-sub card-address">${escapeHtml(shop.address)}</p>
       </div>
@@ -713,11 +755,9 @@ function renderList() {
     shops = shops.filter((s) => plainText([s.name, s.category, s.address, ...(s.dishes || [])].join(" ")).includes(query));
   }
   if (state.chip === "quiet") shops = shops.filter((s) => s.crowd?.reliable && (s.crowd.level === "Vắng" || s.crowd.level === "Ít"));
-  if (state.chip === "cheap") shops = shops.filter((s) => s.avgPrice <= 35000);
   if (state.chip === "near") shops.sort((a, b) => a.distanceMeters - b.distanceMeters);
 
-  const hiddenLate = state.result.excludedByTime || 0;
-  els.listMeta.innerHTML = `<strong>${shops.length} quán kịp giờ</strong>${hiddenLate ? ` · <span class="meta-hidden">đã ẩn ${hiddenLate} quán không kịp quay lại lớp</span>` : ""}`;
+  els.listMeta.innerHTML = `<strong>${shops.length} quán phù hợp</strong>`;
   if (!shops.length) {
     state.listHtml = null;
     els.list.innerHTML = `
@@ -750,12 +790,12 @@ function renderList() {
   const html = `
     ${best.length ? `
       <section>
-        <div class="list-section-head"><h3><i data-lucide="sparkles" class="icon-sm"></i> Gợi ý tốt nhất cho bạn</h3><p class="card-sub">Đủ giờ, gần, lên món nhanh, vừa giá, đánh giá tốt</p></div>
+        <div class="list-section-head"><h3><i data-lucide="sparkles" class="icon-sm"></i> Gợi ý tốt nhất cho bạn</h3><p class="card-sub">Ưu tiên quán vắng khách và gần bạn nhất</p></div>
         <div class="best-grid">${best.map(renderBestCard).join("")}</div>
       </section>` : ""}
     ${others.length ? `
       <section>
-        ${best.length ? `<div class="list-section-head"><h3>Các quán khác cũng kịp giờ</h3><p class="card-sub">${others.length} quán</p></div>` : ""}
+        ${best.length ? `<div class="list-section-head"><h3>Các quán khác</h3><p class="card-sub">${others.length} quán</p></div>` : ""}
         <div class="shop-rows">${others.map(renderShopRow).join("")}</div>
       </section>` : ""}
   `;
@@ -1397,9 +1437,10 @@ async function openVoteFromDetailModal(shop) {
 
 async function openDetail(id, showSpeedReviews = false, preview = false) {
   const previewTour = preview ? state.tour : null;
+  const buildingId = effectiveBuildingId();
   const params = new URLSearchParams({
-    building: els.building.value || "D9",
-    returnBuilding: els.returnBuilding.value || els.building.value,
+    building: buildingId,
+    returnBuilding: buildingId,
     nextClassAt: new Date(els.nextClass.value).toISOString()
   });
   const data = await api(`/api/restaurants/${id}?${params}`);
@@ -2423,7 +2464,8 @@ function renderGroupStepper(activeStep, isHost = true) {
 }
 
 function currentPreferences() {
-  return { building: els.building.value, returnBuilding: els.returnBuilding.value || els.building.value,
+  const buildingId = effectiveBuildingId();
+  return { building: buildingId, returnBuilding: buildingId,
     nextClassAt: new Date(els.nextClass.value).toISOString(), maxPrice: Number(els.price.value),
     maxDistanceM: Number(els.distance.value), minRating: Number(els.rating.value), maxTotalMinutes: Number(els.minutes.value) };
 }
@@ -2474,11 +2516,11 @@ function renderWinner(g, shop, isHost) {
         <p class="winner-label">Đã chốt: cả nhóm đi ăn ở</p>
         <h2>${escapeHtml(g.winner.name)}</h2>
         <p>${escapeHtml(g.winner.address)}</p>
-        ${shop ? `<p>${shop.walkMinutes} phút đi bộ · ~${formatPrice(shop.avgPrice)} · về lớp còn dư ${shop.spareMinutes} phút</p>` : ""}
+        ${shop ? `<p>${formatDistance(shop.distanceMeters)} · ${shop.walkMinutes} phút đi bộ · ~${formatPrice(shop.avgPrice)}</p>` : ""}
       </div>
       <div class="winner-actions">
         <a class="btn-primary" href="${escapeHtml(g.winner.mapsUrl)}" target="_blank" rel="noopener"><i data-lucide="map-pin" class="icon-sm"></i> Chỉ đường</a>
-        ${isHost ? `<button type="button" class="btn-secondary" id="finish-meal-btn"><i data-lucide="check-circle-2" class="icon-sm"></i> Ăn xong · Kết thúc phòng</button>` : ""}
+        ${isHost ? `<button type="button" class="btn-secondary" id="finish-meal-btn"><i data-lucide="rotate-ccw" class="icon-sm"></i> Ăn xong · Mở bình chọn mới</button>` : ""}
       </div>
     </div>`;
 }
@@ -2817,15 +2859,19 @@ async function renderGroupPanel(preview = null) {
         const btn = $("#finish-meal-btn");
         const prevHtml = btn.innerHTML;
         btn.disabled = true;
-        btn.textContent = "Đang kết thúc phòng...";
+        btn.textContent = "Đang đặt lại phòng...";
         try {
-          await api(`/api/groups/${g.code}/finish`, {
+          const updated = await api(`/api/groups/${g.code}/finish`, {
             method: "POST",
             body: JSON.stringify(memberCredentials())
           });
-          clearRoomSession(g.code, "Đã kết thúc bữa ăn và đóng phòng.");
+          state.session.group = updated;
+          state.session.remindedDeadline = null;
+          saveJson(SESSION_KEY, state.session);
+          renderGroupPanel();
+          showToast("Đã kết thúc bữa ăn. Phòng sẵn sàng cho lượt bình chọn mới!");
         } catch (err) {
-          if (isUnavailableRoom(err)) clearRoomSession(g.code, "Phòng đã kết thúc.");
+          if (isUnavailableRoom(err)) clearRoomSession(g.code, "Phòng không còn tồn tại.");
           else showToast(err.message);
         } finally {
           if (document.body.contains(btn)) {
@@ -3199,24 +3245,31 @@ function savePreferences() {
     maxTotalMinutes: Number(els.minutes.value),
     sort: els.sort.value
   });
-  saveJson(CLASS_KEY, { building: els.building.value, returnBuilding: els.returnBuilding.value, nextClassAt: els.nextClass.value });
+  saveJson(CLASS_KEY, { building: effectiveBuildingId(), nextClassAt: els.nextClass.value });
 }
 
-/** Các giờ vào lớp còn lại trong hôm nay, cách hiện tại ít nhất `minGap` phút. */
+/** Các giờ vào lớp còn lại trong hôm nay; nếu đã hết tiết hôm nay thì lấy các tiết ngày mai. */
 function upcomingClasses(now, minGap) {
-  return PERIODS.map((p) => {
+  const today = PERIODS.map((p) => {
     const [h, m] = p.split(":").map(Number);
     return new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m);
   }).filter((d) => d.getTime() - now.getTime() > minGap * 60000);
+  if (today.length) return today;
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return PERIODS.map((p) => {
+    const [h, m] = p.split(":").map(Number);
+    return new Date(tomorrow.getFullYear(), tomorrow.getMonth(), tomorrow.getDate(), h, m);
+  });
 }
 
-/** Danh sách "Vào lớp lúc": các giờ học còn lại hôm nay, cộng "Giờ khác" để tự nhập. */
-function renderClassSlots(custom = false) {
+/** Danh sách "Vào lớp lúc": chỉ hiển thị các tiết học (bỏ chọn ngày giờ thủ công). */
+function renderClassSlots() {
   const slots = upcomingClasses(new Date(), 10).map((d) => toLocalInput(d));
-  const isCustom = custom || !slots.includes(els.nextClass.value);
-  els.classSlot.innerHTML = slots.map((v) => `<option value="${v}">Tiết ${PERIODS.indexOf(v.slice(11, 16)) + 1} · ${v.slice(11, 16)}</option>`).join("") + '<option value="custom">Giờ khác…</option>';
-  els.classSlot.value = isCustom ? "custom" : els.nextClass.value;
-  $("#custom-class-field").hidden = !isCustom;
+  if (!slots.includes(els.nextClass.value) && slots.length) {
+    els.nextClass.value = slots[0];
+  }
+  els.classSlot.innerHTML = slots.map((v) => `<option value="${v}">Tiết ${PERIODS.indexOf(v.slice(11, 16)) + 1} · ${v.slice(11, 16)}</option>`).join("");
+  if (slots.length) els.classSlot.value = els.nextClass.value;
 }
 
 function suggestClass(now) {
