@@ -1,6 +1,7 @@
 node_modules/
 .env
 data/store.json
+demo-accounts.local.txt
 .DS_Store
 
 .vercel

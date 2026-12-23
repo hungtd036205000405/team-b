@@ -44,6 +44,11 @@ Chỉ tài khoản chủ quán mới cập nhật được độ đông và số
 
 Chủ quán cập nhật ở mục **Quán của tôi** trong trang tài khoản, hoặc trong chi tiết quán của mình.
 
+### Chuẩn bị demo
+
+- `npm run demo-setup`: tạo tài khoản sinh viên demo và các tài khoản chủ quán , gán quán và đặt một mật khẩu chung cho tất cả. Mật khẩu lấy từ `DEMO_PASSWORD` trong `.env` hoặc sinh ngẫu nhiên, ghi vào `demo-accounts.local.txt` (không commit).
+- `npm run demo-status`: các chủ quán demo cập nhật tình hình với nhiều mức khác nhau. Đây là **dữ liệu dàn dựng để demo**, hiển thị 60 phút; chạy khoảng 10 phút trước khi trình bày.
+
 ## Phase 2 sau phỏng vấn lần 2
 
 - Gợi ý cá nhân và nhóm dùng thời gian còn dư sau dự phòng 8 phút; có thể chọn tòa học tiếp theo. Người tham gia nhóm cập nhật điều kiện riêng để tính danh sách chung.

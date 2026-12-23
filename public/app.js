@@ -3276,3 +3276,13 @@ function saveJson(key, val) {
 function escapeHtml(str) {
   return String(str ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
+
+/** Đồng hồ trên khung iPhone: giờ hiện tại của máy, nhảy đúng lúc sang phút mới. */
+function updateFrameClock() {
+  const clock = $(".iphone-time");
+  if (!clock) return;
+  const now = new Date();
+  clock.textContent = `${now.getHours()}:${String(now.getMinutes()).padStart(2, "0")}`;
+  setTimeout(updateFrameClock, 60000 - (now.getTime() % 60000) + 50);
+}
+updateFrameClock();

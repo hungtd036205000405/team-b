@@ -74,6 +74,21 @@ const MENU_DETAILS = {
   "bun-cha-chan/nem": [3, 0, false, "side", "Nem rán thêm, gọi kèm bún chả."],
   "com-tam-oc-sai-gon/suon": [6, 15, true, "main", "Cơm tấm, sườn nướng, bì, chả trứng, mỡ hành, nước mắm."],
   "com-tam-oc-sai-gon/suon-trung": [7, 15, true, "main", "Cơm tấm sườn nướng thêm trứng ốp."],
+  "nha-an-a15/com-chay": [2, 15, true, "main", "Cơm, đậu phụ, rau xào, canh. Món có sẵn tại quầy."],
+  "cang-tin-b5-9/mi-xao": [6, 12, true, "main", "Mì xào rau cải và trứng hoặc thịt bò. Xào theo lượt nên chờ lâu hơn cơm."],
+  "bun-rieu-huyen-anh/them-dau": [1, 0, false, "side", "Đậu rán thêm, gọi kèm bát bún."],
+  "banh-mi-vo-ong-vang-tqb/xuc-xich": [3, 7, true, "main", "Bánh mì xúc xích nướng, sốt, dưa leo."],
+  "banh-mi-dung-hanh/trung": [3, 7, true, "main", "Bánh mì trứng ốp, dưa chuột, tương ớt."],
+  "bun-cha-chan/bun-nem": [6, 15, true, "main", "Bún ăn với nem rán, nước mắm chua ngọt, rau sống."],
+  "com-tho-tqb/tho-ga": [8, 15, true, "main", "Cơm nấu trong thố đất với gà, nấm, trứng. Phải chờ thố chín."],
+  "com-tho-tqb/tho-bo": [8, 15, true, "main", "Cơm thố thịt bò, rau cải, trứng. Phần no."],
+  "com-tho-tqb/tho-trung": [7, 12, true, "main", "Cơm thố trứng ốp la. Rẻ nhất thực đơn."],
+  "bun-oc-tqb/bun-oc": [4, 15, false, "main", "Bún, ốc luộc, cà chua, nước dùng chua nhẹ. Món nước nóng, nên ngồi ăn."],
+  "bun-oc-tqb/bun-oc-dau": [5, 16, false, "main", "Bún ốc thêm đậu rán, tía tô."],
+  "bun-oc-tqb/them-dau": [1, 0, false, "side", "Đậu rán thêm, gọi kèm bát bún."],
+  "hai-quay/quay-nong": [4, 8, true, "main", "Quẩy chiên nóng, chấm sốt. Bữa nhẹ, cầm tay ăn được."],
+  "hai-quay/quay-sua-dau": [4, 10, true, "main", "Quẩy nóng ăn cùng sữa đậu."],
+  "hai-quay/tra-dao": [3, 5, true, "drink", "Trà đào, đá."],
   "bo-to-quan-moc/bo-to": [15, 45, false, "main", "Bò tơ tái chanh/nướng ăn kèm rau, chấm tương. Món ngồi nhậu, không hợp nghỉ trưa."],
   "bo-to-quan-moc/lau": [15, 50, false, "main", "Lẩu bò cho nhóm 3–4 người. Cần ít nhất 1 tiếng."]
 };
@@ -139,7 +154,8 @@ export const restaurants = [
     menu: [
       ["com-suat", "Cơm suất 2 món", 30000, "Cơm, 2 món mặn tự chọn, rau và canh.", IMG.comSuat, true],
       ["com-ga", "Cơm gà", 35000, "Cơm kèm gà rán hoặc gà luộc.", IMG.comGa, true],
-      ["com-trung", "Cơm trứng", 25000, "Suất nhẹ, giá thấp.", IMG.comTrung]
+      ["com-trung", "Cơm trứng", 25000, "Suất nhẹ, giá thấp.", IMG.comTrung],
+      ["com-chay", "Cơm chay", 25000, "Đậu, rau theo ngày.", IMG.comChay]
     ],
     reviews: [
       ["Sinh viên K68", 4, 5, 4, "Lấy cơm theo kiểu tự chọn nên ra suất rất nhanh."],
@@ -175,7 +191,8 @@ export const restaurants = [
     menu: [
       ["com-suat", "Cơm suất", 30000, "Cơm và món mặn theo ngày.", IMG.comSuat, true],
       ["bun-bo", "Bún bò", 35000, "Bát bún nóng, ăn nhanh.", IMG.bunBo],
-      ["mi-tom", "Mì trứng", 20000, "Bữa nhẹ khi sát giờ học.", IMG.miTrung]
+      ["mi-tom", "Mì trứng", 20000, "Bữa nhẹ khi sát giờ học.", IMG.miTrung],
+      ["mi-xao", "Mì xào", 30000, "Xào theo lượt.", IMG.miXao]
     ],
     reviews: [
       ["Sinh viên KTX", 4, 4, 3, "Rẻ, tiện cho người ở KTX."],
@@ -375,7 +392,8 @@ export const restaurants = [
     menu: [
       ["bun-rieu", "Bún riêu cua", 35000, "Riêu cua, đậu rán.", IMG.bunRieu, true],
       ["bun-rieu-oc", "Bún riêu ốc", 40000, "Thêm ốc.", IMG.bunRieuOc],
-      ["bun-rieu-suon", "Bún riêu sườn", 45000, "Phần no.", IMG.bunRieuSuon]
+      ["bun-rieu-suon", "Bún riêu sườn", 45000, "Phần no.", IMG.bunRieuSuon],
+      ["them-dau", "Thêm đậu rán", 10000, "Gọi kèm.", IMG.dauRan]
     ],
     reviews: [
       ["Sinh viên K68", 4, 4, 4, "Nước dùng vừa miệng."],
@@ -394,7 +412,8 @@ export const restaurants = [
     image: IMG.banhMiThit, source: "web",
     menu: [
       ["thap-cam", "Bánh mì thập cẩm", 25000, "Chỉ bán mang đi.", IMG.banhMi, true],
-      ["pate-trung", "Bánh mì pate trứng", 20000, "Suất nhẹ khi sát giờ.", IMG.banhMiTrung, true]
+      ["pate-trung", "Bánh mì pate trứng", 20000, "Suất nhẹ khi sát giờ.", IMG.banhMiTrung, true],
+      ["xuc-xich", "Bánh mì xúc xích", 25000, "Mang về lớp ăn.", IMG.banhMiXucXich]
     ],
     reviews: [
       ["Sinh viên K67", 5, 5, 4, "Ngay cạnh trường, mua xong về lớp kịp."],
@@ -447,7 +466,8 @@ export const restaurants = [
     image: IMG.banhMiGioCha, source: "osm",
     menu: [
       ["gio-cha", "Bánh mì giò chả", 25000, "Món chính của quán.", IMG.banhMiGioCha, true],
-      ["pate", "Bánh mì pate", 20000, "Mang đi.", IMG.banhMiThit]
+      ["pate", "Bánh mì pate", 20000, "Mang đi.", IMG.banhMiThit],
+      ["trung", "Bánh mì trứng", 20000, "Mang đi.", IMG.banhMiTrung]
     ],
     reviews: [
       ["Sinh viên K68", 4, 5, 4, "Mua nhanh, nhưng đi bộ khá xa."],
@@ -481,6 +501,7 @@ export const restaurants = [
     image: IMG.bunCha, source: "osm",
     menu: [
       ["bun-cha", "Bún chả", 45000, "Chả nướng, nước chấm.", IMG.bunCha, true],
+      ["bun-nem", "Bún nem", 40000, "Nem rán, nước chấm.", IMG.nem],
       ["nem", "Thêm nem", 15000, "Gọi kèm.", IMG.nem]
     ],
     reviews: [
@@ -521,6 +542,53 @@ export const restaurants = [
       ["Sinh viên K66", 4, 3, 4, "Đi liên hoan lớp thì hợp."],
       ["Sinh viên K68", 4, 2, 4, "Không kịp nếu nghỉ trưa ngắn."]
     ]
+  }),
+
+  // ===== Bổ sung 23/12/2026 (FPT Shop, Foody, bài tổng hợp). Chưa có đánh giá: để người dùng thật viết. =====
+  shop({
+    id: "com-tho-tqb",
+    name: "Cơm Thố Bách Khoa (Tạ Quang Bửu)",
+    category: "Cơm thố",
+    address: "111K2 Ngõ 48 Tạ Quang Bửu, Hai Bà Trưng",
+    lat: 21.0030, lng: 105.8484,
+    avgPrice: 40000, eatMinutes: 18, serviceMinutes: 8,
+    image: IMG.thoBo, source: "web",
+    menu: [
+      ["tho-ga", "Cơm thố gà", 40000, "Giá trong khoảng 25–65k.", IMG.thoGa, true],
+      ["tho-bo", "Cơm thố bò", 50000, "Phần no.", IMG.thoBo, true],
+      ["tho-trung", "Cơm thố ốp la", 30000, "Suất rẻ.", IMG.thoTrung]
+    ],
+    reviews: []
+  }),
+  shop({
+    id: "bun-oc-tqb",
+    name: "Bún ốc Tạ Quang Bửu",
+    category: "Bún ốc",
+    address: "107 K2 TT Bách Khoa, Tạ Quang Bửu, Hai Bà Trưng",
+    lat: 21.0031, lng: 105.8482,
+    avgPrice: 30000, eatMinutes: 16, serviceMinutes: 5,
+    image: IMG.bunOc, source: "web",
+    menu: [
+      ["bun-oc", "Bún ốc", 25000, "Giá trong khoảng 25–35k.", IMG.bunOc, true],
+      ["bun-oc-dau", "Bún ốc đậu", 30000, "Thêm đậu rán.", IMG.bunOcDau, true],
+      ["them-dau", "Thêm đậu rán", 10000, "Gọi kèm.", IMG.dauRan]
+    ],
+    reviews: []
+  }),
+  shop({
+    id: "hai-quay",
+    name: "Quẩy nóng Hải Quẩy",
+    category: "Quẩy nóng · Ăn vặt",
+    address: "109 E7 Tạ Quang Bửu, Hai Bà Trưng",
+    lat: 21.00170, lng: 105.84915,
+    avgPrice: 30000, eatMinutes: 10, serviceMinutes: 4,
+    image: IMG.quay, source: "web",
+    menu: [
+      ["quay-nong", "Quẩy nóng", 25000, "Bữa nhẹ, ăn nhanh.", IMG.quay, true],
+      ["quay-sua-dau", "Quẩy + sữa đậu", 35000, "Ăn kèm sữa đậu.", IMG.quay],
+      ["tra-dao", "Trà đào", 20000, "Đồ uống kèm.", IMG.traDao]
+    ],
+    reviews: []
   })
 ];
 

@@ -44,6 +44,7 @@ export const IMAGES = {
   comTamSuon: "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0f/C%C6%A1m_t%E1%BA%A5m_SG_l%E1%BB%81_%C4%91%C6%B0%E1%BB%9Dng_%28c%C6%A1m_s%C6%B0%E1%BB%9Dn%2C_mi%E1%BA%BFng_s%C6%B0%E1%BB%9Dn_n%C6%B0%E1%BB%9Bng_m%E1%BA%ADt_ong%29_ng30th7n2022_%281%29.jpg/960px-C%C6%A1m_t%E1%BA%A5m_SG_l%E1%BB%81_%C4%91%C6%B0%E1%BB%9Dng_%28c%C6%A1m_s%C6%B0%E1%BB%9Dn%2C_mi%E1%BA%BFng_s%C6%B0%E1%BB%9Dn_n%C6%B0%E1%BB%9Bng_m%E1%BA%ADt_ong%29_ng30th7n2022_%281%29.jpg",
   comTamTrung: "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b9/C%C6%A1m_T%E1%BA%A5m_B%C3%AC_S%C6%B0%E1%BB%9Dn_Ch%E1%BA%A3.jpg/960px-C%C6%A1m_T%E1%BA%A5m_B%C3%AC_S%C6%B0%E1%BB%9Dn_Ch%E1%BA%A3.jpg",
   boNuong: "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/21/Beef_Bulgogi%28BBQ%29.jpg/960px-Beef_Bulgogi%28BBQ%29.jpg",
+  quay: "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/78/Youtiao.jpg/960px-Youtiao.jpg",
   miXao: "https://images.unsplash.com/photo-1585032226651-759b368d7246?auto=format&fit=crop&w=960&q=80",
   banhMi: "https://images.unsplash.com/photo-1600454309261-3dc9b7597637?auto=format&fit=crop&w=960&q=80",
   banhMiTrung: "https://images.unsplash.com/photo-1509722747041-616f39b57569?auto=format&fit=crop&w=960&q=80",

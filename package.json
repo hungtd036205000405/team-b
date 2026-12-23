@@ -6,6 +6,8 @@
     "start": "node server.js",
     "sync-data": "node scripts/sync-real-data.mjs",
     "set-owner": "node scripts/set-owner.mjs",
+    "demo-setup": "node scripts/demo.mjs setup",
+    "demo-status": "node scripts/demo.mjs status",
     "test": "node tests/phase2-flow.mjs && node tests/auth-flow.mjs && node tests/core-flow.mjs && node tests/mvp-improvements.mjs && node tests/group-logic.mjs",
     "test:browser": "node tests/browser-flow.mjs && node tests/tour-flow.mjs"
   },
