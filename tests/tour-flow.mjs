@@ -96,6 +96,12 @@ try {
     });
     await page.goto(base, { waitUntil: "domcontentloaded" });
     await page.locator("#view-landing").waitFor();
+    assert.equal(await page.locator("html").evaluate(el => el.hasAttribute("data-christmas")), true, "Christmas accents enabled by default");
+    assert.equal(await page.locator(".christmas-snow").isVisible(), true);
+    const flake = page.locator(".snow-flake").first();
+    const firstY = await flake.evaluate(el => el.getBoundingClientRect().top);
+    await page.waitForFunction(y => Math.abs(document.querySelector(".snow-flake").getBoundingClientRect().top - y) > 3, firstY);
+    assert.equal(await page.locator(".christmas-snow").evaluate(el => getComputedStyle(el).pointerEvents), "none");
     assert.equal(await page.locator("#guide-modal:popover-open").count(), 0, "No tour on the login landing page");
     assert.equal(await page.locator(".tab-help-btn:visible").count(), 0);
     await page.locator("#landing-cta-explore").click();
@@ -140,6 +146,19 @@ try {
       assert.equal(await page.locator("#guide-modal:popover-open").count(), 0);
     }
     assert.equal(await page.locator("#search-input").inputValue(), "khong-co-quan-nay");
+    await page.locator("#setting-christmas").click();
+    assert.equal(await page.locator("#setting-christmas").getAttribute("aria-checked"), "false");
+    assert.equal(await page.locator(".christmas-snow").isVisible(), false);
+    assert.equal(await page.locator("html").evaluate(el => el.hasAttribute("data-christmas")), false);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.locator("#view-explore").waitFor();
+    assert.equal(await page.locator("html").evaluate(el => el.hasAttribute("data-christmas")), false, "Christmas preference survives reload");
+    await page.locator(account).click();
+    await page.locator("#setting-theme").selectOption("dark");
+    await page.locator("#setting-christmas").click();
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "dark", "Christmas decoration preserves dark mode");
+    assert.equal(await page.locator("#setting-christmas").getAttribute("aria-checked"), "true");
+    assert.equal(await page.locator(".christmas-snow").isVisible(), true);
     assert.deepEqual(errors, []);
     await context.close();
     console.log(`Separate explore/group guides: each 3 steps, first-entry, individual replay, floating help, transitions and settings passed at ${viewport.width}px`);
@@ -147,6 +166,8 @@ try {
   const reducedContext = await browser.newContext({ reducedMotion: "reduce" });
   const reducedPage = await reducedContext.newPage();
   await reducedPage.goto(base, { waitUntil: "domcontentloaded" });
+  await reducedPage.locator("#landing-cta-explore").waitFor();
+  assert.equal(await reducedPage.locator(".snow-flake").first().evaluate(el => getComputedStyle(el).animationName), "none", "Snow respects reduced motion");
   await reducedPage.locator("#landing-cta-explore").click();
   await reducedPage.locator(guide).waitFor();
   await reducedPage.locator("#guide-next-btn").click();

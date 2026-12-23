@@ -49,6 +49,7 @@ function clearRoomSession(code, message) {
   if (message) showToast(message);
 }
 const THEME_KEY = "team-b-theme";
+const CHRISTMAS_KEY = "team-b-christmas";
 const LANG_KEY = "team-b-lang";
 const GUIDE_KEYS = {
   explore: "team-b-tour-explore-seen",
@@ -159,6 +160,7 @@ const state = {
   result: null,
   session: loadJson(SESSION_KEY, {}),
   theme: localStorage.getItem(THEME_KEY) || "light",
+  christmas: localStorage.getItem(CHRISTMAS_KEY) !== "off",
   lang: localStorage.getItem(LANG_KEY) || "vi",
   groupGuideCollapsed: false,
   stream: null,
@@ -170,6 +172,7 @@ init();
 
 async function init() {
   applyTheme(state.theme);
+  applyChristmasTheme(state.christmas);
   applyLanguage(state.lang);
   const startupInvite = new URLSearchParams(location.search).get("join");
   const savedFilters = loadJson(FILTER_KEY, null);
@@ -1709,6 +1712,28 @@ function openAuthModal(defaultTab = "login", onSuccess = null) {
   els.authModal.showModal();
 }
 
+function renderChristmasSetting() {
+  const isEn = state.lang === "en";
+  return `<div class="settings-row">
+    <div>
+      <strong id="setting-christmas-label">${isEn ? "Christmas theme" : "Giao diện Noel"}</strong>
+      <div class="card-sub">${isEn ? "Seasonal decorations" : "Trang trí mùa Giáng sinh"}</div>
+    </div>
+    <button type="button" id="setting-christmas" class="toggle-switch ${state.christmas ? "is-on" : ""}"
+      role="switch" aria-checked="${state.christmas}" aria-labelledby="setting-christmas-label">
+      <span class="toggle-thumb" aria-hidden="true"></span>
+    </button>
+  </div>`;
+}
+
+function bindChristmasSetting() {
+  $("#setting-christmas").onclick = event => {
+    applyChristmasTheme(!state.christmas);
+    event.currentTarget.classList.toggle("is-on", state.christmas);
+    event.currentTarget.setAttribute("aria-checked", String(state.christmas));
+  };
+}
+
 function renderGuideSettings() {
   const isEn = state.lang === "en";
   return `
@@ -1744,11 +1769,13 @@ function renderAccountPanel() {
       </div>
       <div class="panel-card">
         <h3>Cài đặt</h3>
+        ${renderChristmasSetting()}
         ${renderGuideSettings()}
       </div>
     `;
     $("#acc-login").onclick = () => openAuthModal("login");
     $("#acc-register").onclick = () => openAuthModal("register");
+    bindChristmasSetting();
     bindGuideSettings();
     return;
   }
@@ -1812,6 +1839,7 @@ function renderAccountPanel() {
           <option value="dark" ${state.theme === "dark" ? "selected" : ""}>${isEn ? "Dark" : "Tối"}</option>
         </select>
       </div>
+      ${renderChristmasSetting()}
       ${renderGuideSettings()}
     </div>
 
@@ -1864,6 +1892,7 @@ function renderAccountPanel() {
     applyTheme(e.target.value);
   };
 
+  bindChristmasSetting();
   bindGuideSettings();
 
   $("#acc-logout").onclick = async () => {
@@ -1881,6 +1910,19 @@ function applyTheme(theme) {
   state.theme = theme === "dark" ? "dark" : "light";
   localStorage.setItem(THEME_KEY, state.theme);
   document.documentElement.setAttribute("data-theme", state.theme);
+  updateThemeColor();
+}
+
+function applyChristmasTheme(enabled) {
+  state.christmas = Boolean(enabled);
+  localStorage.setItem(CHRISTMAS_KEY, state.christmas ? "on" : "off");
+  document.documentElement.toggleAttribute("data-christmas", state.christmas);
+  updateThemeColor();
+}
+
+function updateThemeColor() {
+  const color = state.theme === "dark" ? "#111827" : state.christmas ? "#176848" : "#059669";
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", color);
 }
 
 function applyLanguage(lang) {
