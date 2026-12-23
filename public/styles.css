@@ -1986,16 +1986,18 @@ html.present-mode .confirm-ask { font-size: 18px; }
 .class-pick,
 html.present-mode .class-pick {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: end;
-  gap: 10px 8px;
+  gap: 8px;
 }
 .class-pick .field-compact,
 .class-pick .field-compact:nth-child(3),
 .class-pick #custom-class-field {
   width: auto;
 }
-.class-pick > :nth-child(3),
+.class-pick > :nth-child(3) {
+  grid-column: auto;
+}
 .class-pick > #custom-class-field,
 .class-pick > .btn-soft {
   grid-column: 1 / -1;
@@ -3047,3 +3049,27 @@ html.present-mode .modal-head h3 { font-size: 20px; }
 .drawer-sheet select { background: var(--surface-2); color: var(--text); }
 .detail-actions-4.no-status { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .detail-facts .detail-crowd { margin-top: 8px; }
+
+/* ===== Thẻ giờ học: đếm ngược nổi bật, ô chọn rộng và đủ chữ ===== */
+.context-card, html.present-mode .context-card { padding: 0; gap: 0; overflow: hidden; }
+.context-info { padding: 14px 16px; background: var(--primary-soft); border-bottom: 1px solid var(--primary-border); }
+.context-card.is-tight .context-info { background: var(--warn-soft); border-bottom-color: var(--warn-border); }
+.class-pick, html.present-mode .class-pick { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 10px; padding: 14px 16px 16px; }
+.class-pick > .field-compact { grid-column: span 2; gap: 6px; }
+.class-pick > .field-compact:nth-child(3) { grid-column: 1 / -1; }
+/* Chọn "Giờ khác…": ô ngày giờ nằm ngay dưới, cùng bề rộng */
+.class-pick > #custom-class-field { grid-column: 1 / -1; }
+.class-pick .field-compact > span { display: flex; align-items: center; gap: 5px; font-weight: 600; white-space: nowrap; }
+.class-pick .field-compact svg { width: 14px; height: 14px; color: var(--primary); flex-shrink: 0; }
+.class-pick select, .class-pick input { height: 44px; padding: 0 12px; border-radius: 10px; font-size: 15px; font-weight: 600; }
+.class-pick select {
+  appearance: none;
+  padding-right: 32px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+}
+.class-pick select:hover, .class-pick input:hover { border-color: var(--primary); }
+.class-pick select:focus-visible, .class-pick input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
