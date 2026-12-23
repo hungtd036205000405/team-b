@@ -16,7 +16,7 @@ Mở `http://localhost:4173`. Nếu chưa có `.env`, app chạy bằng dữ li�
 ## Kết nối Supabase
 
 1. Tạo một project Supabase.
-2. Mở **SQL Editor**, chạy lần lượt `supabase/schema.sql`, `supabase/migration_v2.sql`, `supabase/migration_v3.sql` và `supabase/migration_v4.sql`. Với project hiện có, chạy migration v4 để hỗ trợ ảnh đánh giá.
+2. Mở **SQL Editor**, chạy lần lượt `supabase/schema.sql`, `supabase/migration_v2.sql`, `supabase/migration_v3.sql` `supabase/migration_v4.sql` và `supabase/migration_v5.sql`. Với project hiện có, chạy migration v4 để hỗ trợ ảnh đánh giá, v5 để hỗ trợ ảnh thực đơn.
 3. Sao chép `.env.example` thành `.env`.
 4. Điền `SUPABASE_URL` và key server-side dạng `sb_secret_...` (hoặc legacy `service_role` JWT) vào `SUPABASE_SERVICE_ROLE_KEY` trong `.env`, lấy tại **Project Settings → API Keys**. Chỉ dùng key bí mật ở server; không đặt key này trong `public/` hoặc chia sẻ công khai.
 5. Chạy lại `npm start`. Khi khởi động, server thêm dữ liệu quán và review mẫu nếu chưa có, rồi tải restaurants, reviews và nhóm từ Supabase.

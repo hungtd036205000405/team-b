@@ -516,7 +516,9 @@ function groupCandidates(state, group, now = new Date()) {
   const start = group.lunchStartAt ? new Date(Math.max(+now, Date.parse(group.lunchStartAt))) : now;
   const lists = members.map(member => {
     const prefs = member.preferences;
-    const next = prefs.nextClassAt && new Date(prefs.nextClassAt);
+    const declared = prefs.nextClassAt && new Date(prefs.nextClassAt);
+    // Lượt bình chọn mới (sau "Ăn xong") không còn khung giờ cũ: giờ học đã qua coi như chưa khai báo.
+    const next = declared && !end && +declared <= +now ? null : declared;
     const deadline = next && end ? new Date(Math.min(+next, +end)) : next || end || new Date(+now + 180 * 60000);
     return queryRestaurants(state, { ...prefs, nextClassAt: deadline.toISOString() }, start).restaurants;
   });
@@ -730,6 +732,26 @@ export function createRequestHandler(state = loadStore(), options = {}) {
   async function saveReview(restaurantId, review) {
     if (persistence) return persistence.saveReview(restaurantId, review);
     persist(state, storePath);
+  }
+  /** Ảnh thực đơn: ưu tiên Supabase; chưa có bảng thì dùng file trên máy (Vercel không cho ghi file). */
+  async function loadMenuPhotos(shop) {
+    if (!storePath && !persistence) return shop.menuPhotos || [];
+    const local = loadMenuPhotosMap()[shop.id];
+    let remote = [];
+    if (persistence?.loadMenuPhotos) {
+      try { remote = await persistence.loadMenuPhotos(shop.id); } catch {}
+    }
+    return [...remote, ...(Array.isArray(local) ? local : [])];
+  }
+  async function saveMenuPhoto(shop, entry) {
+    if (persistence?.saveMenuPhoto) {
+      try { return await persistence.saveMenuPhoto(shop.id, entry); } catch (err) {
+        if (process.env.VERCEL) throw err;
+        console.warn("Chưa lưu được ảnh lên Supabase, tạm lưu trên máy:", err.message);
+      }
+    }
+    if (storePath || persistence) saveMenuPhotoEntry(shop.id, entry);
+    else shop.menuPhotos = [entry, ...(shop.menuPhotos || [])];
   }
   async function saveGroup(group) {
     if (persistence) return persistence.saveGroup(group);
@@ -1008,8 +1030,7 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         if (persistence?.loadStatusUpdates) {
           try { shop.statusUpdates = await persistence.loadStatusUpdates(shop.id); } catch {}
         }
-        const photoMap = loadMenuPhotosMap();
-        shop.menuPhotos = Array.isArray(photoMap[shop.id]) ? photoMap[shop.id] : [];
+        shop.menuPhotos = await loadMenuPhotos(shop);
         const building = BUILDINGS.find((item) => item.id === url.searchParams.get("building")) || BUILDINGS[0];
         const now = url.searchParams.get("now") ? new Date(url.searchParams.get("now")) : new Date();
         const windowInfo = safeWindow(url.searchParams.get("nextClassAt"), now);
@@ -1068,9 +1089,12 @@ export function createRequestHandler(state = loadStore(), options = {}) {
           author: user?.displayName || "Thành viên",
           createdAt: new Date().toISOString()
         };
-        saveMenuPhotoEntry(shop.id, entry);
-        if (!Array.isArray(shop.menuPhotos)) shop.menuPhotos = [];
-        shop.menuPhotos.unshift(entry);
+        try {
+          await saveMenuPhoto(shop, entry);
+        } catch (err) {
+          console.error("Không lưu được ảnh thực đơn:", err.message);
+          return send(res, 503, { error: "Chưa lưu được ảnh thực đơn. Kiểm tra database đã chạy migration_v5.sql chưa." });
+        }
         return send(res, 201, { menuPhoto: entry });
       }
       if (url.pathname === "/api/groups" && req.method === "POST") {
@@ -1226,8 +1250,13 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         if (!group) return notFound(res);
         const body = await readBody(req);
         const { user } = await getCurrentUser(req);
-        if (!memberFor(group, user, body)) return send(res, 403, { error: "Bạn không ở trong phòng này." });
+        if (memberFor(group, user, body)?.id !== group.hostId) return send(res, 403, { error: "Chỉ trưởng nhóm được bắt đầu lượt mới." });
+        if (group.status !== "confirmed") return send(res, 409, { error: "Phòng đang bình chọn, chưa chốt quán." });
         group.status = "open";
+        group.lunchStart = null;
+        group.lunchEnd = null;
+        group.lunchStartAt = null;
+        group.lunchEndAt = null;
         group.winnerId = null;
         group.votes = [];
         group.voteDeadline = null;

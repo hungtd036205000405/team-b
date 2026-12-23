@@ -17,8 +17,8 @@ function rememberMyGroup(group, member) {
     code: group.code,
     name: group.name,
     status: group.status,
-    lunchStart: group.lunchStart || "11:30",
-    lunchEnd: group.lunchEnd || "13:00",
+    lunchStart: group.lunchStart || null,
+    lunchEnd: group.lunchEnd || null,
     memberCount: group.members?.length || 1,
     memberId: member?.id || null,
     guestToken: member?.guestToken || null
@@ -2194,7 +2194,7 @@ function syncScheduleCard() {
 }
 
 /** Quán đã chốt: thông tin cả nhóm cần nhất lúc này, nên đặt to ngay đầu phòng. */
-function renderWinner(g, shop) {
+function renderWinner(g, shop, isHost) {
   return `
     <div class="winner-card">
       ${shop?.image ? `<img src="${escapeHtml(shop.image)}" alt="${escapeHtml(g.winner.name)}" />` : ""}
@@ -2206,7 +2206,7 @@ function renderWinner(g, shop) {
       </div>
       <div class="winner-actions">
         <a class="btn-primary" href="${escapeHtml(g.winner.mapsUrl)}" target="_blank" rel="noopener"><i data-lucide="map-pin" class="icon-sm"></i> Chỉ đường</a>
-        <button type="button" class="btn-secondary" id="finish-meal-btn"><i data-lucide="check-circle-2" class="icon-sm"></i> Ăn xong</button>
+        ${isHost ? `<button type="button" class="btn-secondary" id="finish-meal-btn"><i data-lucide="check-circle-2" class="icon-sm"></i> Ăn xong</button>` : ""}
       </div>
     </div>`;
 }
@@ -2250,7 +2250,10 @@ async function renderGroupPanel(preview = null) {
     const roomInitial = (String(g.name || "N").trim()[0] || "N").toUpperCase();
     syncScheduleCard();
 
-    const showMembers = Boolean(state.showRoomMembers);
+    // Phòng tự vẽ lại khi có người vote; giữ con trỏ nếu đang gõ ở ô tìm quán.
+    const typing = document.activeElement?.id === "room-shop-search"
+      ? [document.activeElement.selectionStart, document.activeElement.selectionEnd]
+      : null;
     els.groupPanel.innerHTML = `
       ${!preview ? `
         <div class="room-top-bar">
@@ -2304,7 +2307,7 @@ async function renderGroupPanel(preview = null) {
           </div>
         </details>` : ""}
       </div>
-      ${g.winner ? renderWinner(g, shops.find((s) => s.id === g.winner.id)) : ""}
+      ${g.winner ? renderWinner(g, shops.find((s) => s.id === g.winner.id), isHost) : ""}
 
       ${g.status === "confirmed" ? "" : `<div class="room-grid">
       <div class="panel-card room-results">
@@ -2391,16 +2394,14 @@ async function renderGroupPanel(preview = null) {
       const moreEl = $("#room-show-more-wrap");
       if (!listEl) return;
       const query = plainText((state.roomSearch || "").trim());
-      const pool = [...shops];
-      for (const item of state.result?.restaurants || []) {
-        if (!pool.some((p) => p.id === item.id)) pool.push(item);
-      }
       const listToShow = query
-        ? pool.filter((s) => plainText([s.name, s.category, s.address, ...(s.dishes || [])].join(" ")).includes(query))
+        ? shops.filter((s) => plainText([s.name, s.category, s.address, ...(s.dishes || [])].join(" ")).includes(query))
         : visibleShops;
 
       if (!listToShow.length) {
-        listEl.innerHTML = `<p class="card-sub">Không tìm thấy quán phù hợp.</p>`;
+        listEl.innerHTML = `<p class="card-sub">${query
+          ? "Không có quán nào khớp mà cả nhóm đều kịp."
+          : "Chưa có quán hợp với cả nhóm. Hãy cập nhật giờ vào lớp hoặc nới bộ lọc."}</p>`;
       } else {
         listEl.innerHTML = listToShow.map((s) => {
           const isMine = myChoiceIds.has(s.id);
@@ -2475,6 +2476,10 @@ async function renderGroupPanel(preview = null) {
     if ($("#room-shop-search")) {
       const searchInput = $("#room-shop-search");
       const clearBtn = $("#room-shop-clear");
+      if (typing) {
+        searchInput.focus({ preventScroll: true });
+        searchInput.setSelectionRange(...typing);
+      }
       searchInput.oninput = (e) => {
         state.roomSearch = e.target.value;
         if (clearBtn) clearBtn.hidden = !state.roomSearch;
@@ -2549,7 +2554,7 @@ async function renderGroupPanel(preview = null) {
           saveJson(SESSION_KEY, state.session);
           rememberMyGroup(updated, { id: session.memberId, guestToken: session.guestToken });
           renderGroupPanel();
-          showToast("Đã hoàn thành bữa ăn! Bắt đầu bình chọn mới.");
+          showToast("Đã bắt đầu lượt mới. Mọi người nhớ cập nhật giờ vào lớp nhé.");
         } catch (err) {
           showToast(err.message === "Không tìm thấy" ? "Cần khởi động lại server (Ctrl+C rồi npm start) để dùng nút này." : err.message);
         } finally {
@@ -2673,8 +2678,7 @@ async function renderGroupPanel(preview = null) {
                 <div class="my-group-meta">
                   <span>Mã ${escapeHtml(item.code)}</span>
                   <span>·</span>
-                  <span>${escapeHtml(item.lunchStart || "11:30")}–${escapeHtml(item.lunchEnd || "13:00")}</span>
-                  <span>·</span>
+                  ${item.lunchStart && item.lunchEnd ? `<span>${escapeHtml(item.lunchStart)}–${escapeHtml(item.lunchEnd)}</span><span>·</span>` : ""}
                   <span>${item.memberCount || 1} người</span>
                 </div>
               </button>
@@ -2818,7 +2822,7 @@ function askDisplayName(group) {
           <div>
             <p class="eyebrow"><i data-lucide="users" class="icon-xs"></i> Lời mời ăn trưa · Mã ${escapeHtml(group.code)}</p>
             <h3>${escapeHtml(group.name)}</h3>
-            <p class="card-sub">Khung giờ ăn ${escapeHtml(group.lunchStart || "11:30")}–${escapeHtml(group.lunchEnd || "13:00")} · ${group.members.length} người đã vào phòng</p>
+            <p class="card-sub">${group.lunchStart && group.lunchEnd ? `Khung giờ ăn ${escapeHtml(group.lunchStart)}–${escapeHtml(group.lunchEnd)} · ` : ""}${group.members.length} người đã vào phòng</p>
           </div>
           <button type="button" class="icon-btn" id="close-join"><i data-lucide="x" class="icon-sm"></i></button>
         </div>

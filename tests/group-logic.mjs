@@ -60,6 +60,43 @@ try {
   const picked = (await req(`/api/groups/${t.code}/confirm`, {}, host.cookie)).data;
   check(tied.tally[0].votes === tied.tally[1].votes && picked.winner.id === tied.tally[0].restaurantId, "Hòa phiếu thì chốt quán đứng đầu bảng");
 
+  // 5. "Ăn xong": chỉ trưởng nhóm, chỉ sau khi chốt, và lượt mới vẫn có quán dù giờ học cũ đã qua
+  const token = { guestToken: friend.member.guestToken };
+  check((await req(`/api/groups/${t.code}/reset`, token)).status === 403, "Khách không được bắt đầu lượt mới");
+  const open = await newGroup();
+  await req(`/api/groups/${open.code}/votes`, { restaurantIds: [open.recommendations[0].id] }, host.cookie);
+  check((await req(`/api/groups/${open.code}/reset`, {}, host.cookie)).status === 409, "Không xóa phiếu khi phòng đang bình chọn");
+  check((await req(`/api/groups/${open.code}`)).data.votes.length === 1, "Phiếu của phòng đang mở còn nguyên");
+  const stored = state.groups.find((x) => x.code === t.code);
+  for (const m of stored.members) m.preferences.nextClassAt = inMinutes(-5);
+  stored.lunchEndAt = inMinutes(-5);
+  const next = await req(`/api/groups/${t.code}/reset`, {}, host.cookie);
+  check(next.status === 200 && next.data.votes.length === 0 && next.data.recommendations.length > 0, "Lượt mới phải có quán để chọn");
+  const declared = await req(`/api/groups/${t.code}/preferences`, { ...token, preferences: prefs({ nextClassAt: inMinutes(30) }) }, undefined, "PATCH");
+  check(declared.data.recommendations.length < next.data.recommendations.length, "Khai báo giờ học mới phải giới hạn lại danh sách");
+
+  // 6. Ảnh thực đơn: lưu qua database; trên Vercel không lưu được thì báo lỗi rõ, không ghi file
+  const photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW1sAAAAASUVORK5CYII=";
+  const saved = [];
+  let broken = false;
+  const cloud = createServer({ restaurants: structuredClone(restaurants), groups: [] }, { persist: false, persistence: {
+    loadMenuPhotos: async (id) => saved.filter((x) => x.id === id).map((x) => x.entry),
+    saveMenuPhoto: async (id, entry) => { if (broken) throw new Error("menu_photos missing"); saved.push({ id, entry }); }
+  } });
+  await new Promise((resolve) => cloud.listen(0, resolve));
+  const cloudUrl = `http://127.0.0.1:${cloud.address().port}/api/restaurants/${restaurants[0].id}`;
+  const upload = () => fetch(`${cloudUrl}/menu-photos`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ photo }) });
+  try {
+    check((await upload()).status === 201, "Lưu ảnh thực đơn qua database");
+    check((await (await fetch(cloudUrl)).json()).restaurant.menuPhotos.some((x) => x.photo === photo), "Đọc lại ảnh từ database");
+    broken = true;
+    process.env.VERCEL = "1";
+    check((await upload()).status === 503, "Vercel không lưu được ảnh thì trả lỗi rõ ràng");
+  } finally {
+    delete process.env.VERCEL;
+    cloud.close();
+  }
+
   if (failures.length) throw new Error("\n- " + failures.join("\n- "));
   console.log("Group & recommendation logic ok");
 } finally {

@@ -348,6 +348,17 @@ export async function connectSupabase(seedRestaurants, seedGroups = [], env = pr
         throw err;
       }
     },
+    async loadMenuPhotos(restaurantId) {
+      const rows = await request(`menu_photos?restaurant_id=eq.${encodeURIComponent(restaurantId)}&select=id,photo,author,created_at&order=created_at.desc&limit=12`);
+      return rows.map((row) => ({ id: row.id, photo: row.photo, author: row.author, createdAt: row.created_at }));
+    },
+    async saveMenuPhoto(restaurantId, entry) {
+      return request("menu_photos", {
+        method: "POST",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ id: entry.id, restaurant_id: restaurantId, photo: entry.photo, author: entry.author, created_at: entry.createdAt })
+      });
+    },
     async loadGroup(code) {
       const rows = await request(`lunch_groups?code=eq.${encodeURIComponent(code)}&select=data&limit=1`);
       return rows[0]?.data || null;
