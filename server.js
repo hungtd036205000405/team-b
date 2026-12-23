@@ -163,7 +163,7 @@ export function crowdAt(shop, when) {
         waitMinutes: Number(latest.waitMinutes || 0),
         reliable: true,
         isLive: true,
-        source: "Báo cáo cộng đồng",
+        source: "Chủ quán cập nhật",
         updatedBy: latest.userName,
         note: latest.note || "",
         updatedAt: latest.createdAt
@@ -666,6 +666,22 @@ export function createRequestHandler(state = loadStore(), options = {}) {
     return match ? decodeURIComponent(match[1]) : null;
   }
 
+  /** Quán do tài khoản này làm chủ. Quyền chỉ gán từ phía quản trị (scripts/set-owner.mjs), không có API tự nhận. */
+  function ownedShops(user) {
+    const ids = Array.isArray(user?.owned_restaurant_ids) ? user.owned_restaurant_ids : [];
+    return state.restaurants.filter((shop) => ids.includes(shop.id)).map((shop) => ({ id: shop.id, name: shop.name }));
+  }
+
+  function toPublicUser(user) {
+    return {
+      id: user.id,
+      username: user.username,
+      displayName: user.display_name || user.displayName,
+      avatarColor: user.avatar_color || user.avatarColor || "#059669",
+      ownedRestaurants: ownedShops(user)
+    };
+  }
+
   async function getCurrentUser(req) {
     const token = getAuthToken(req);
     if (!token) return { user: null, expired: false };
@@ -691,12 +707,7 @@ export function createRequestHandler(state = loadStore(), options = {}) {
     if (!user) user = state.users.find((u) => u.id === userId) || null;
     if (!user || user.is_active === false) return { user: null, expired: false };
     return {
-      user: {
-        id: user.id,
-        username: user.username,
-        displayName: user.display_name || user.displayName,
-        avatarColor: user.avatar_color || user.avatarColor || "#059669"
-      },
+      user: toPublicUser(user),
       expired: false
     };
   }
@@ -842,7 +853,7 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         if (persistence?.createSession) {
           try { await persistence.createSession({ token, user_id: userRow.id, expires_at: expiresAt }); } catch {}
         }
-        const user = { id: userRow.id, username: userRow.username, displayName: userRow.display_name, avatarColor: userRow.avatar_color };
+        const user = toPublicUser(userRow);
         return sendWithCookie(res, 201, { user }, buildSessionCookie(req, token, SESSION_TTL_SECONDS));
       }
       if (url.pathname === "/api/auth/login" && req.method === "POST") {
@@ -870,13 +881,7 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         if (persistence?.createSession) {
           try { await persistence.createSession({ token, user_id: user.id, expires_at: expiresAt }); } catch {}
         }
-        const publicUser = {
-          id: user.id,
-          username: user.username,
-          displayName: user.display_name || user.displayName,
-          avatarColor: user.avatar_color || user.avatarColor || "#059669"
-        };
-        return sendWithCookie(res, 200, { user: publicUser }, buildSessionCookie(req, token, SESSION_TTL_SECONDS));
+        return sendWithCookie(res, 200, { user: toPublicUser(user) }, buildSessionCookie(req, token, SESSION_TTL_SECONDS));
       }
       if (url.pathname === "/api/auth/logout" && req.method === "POST") {
         const token = getAuthToken(req);
@@ -976,6 +981,9 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         if (!user) return send(res, 401, { error: "Vui lòng đăng nhập để cập nhật tình hình quán." });
         const shop = state.restaurants.find((item) => item.id === statusMatch[1]);
         if (!shop) return notFound(res);
+        if (!user.ownedRestaurants.some((item) => item.id === shop.id)) {
+          return send(res, 403, { error: "Chỉ chủ quán mới được cập nhật tình hình quán này." });
+        }
         const body = await readBody(req);
         const crowdLevel = String(body.crowdLevel || "");
         const waitMinutes = Number(body.waitMinutes);

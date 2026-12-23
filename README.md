@@ -16,7 +16,7 @@ Mở `http://localhost:4173`. Nếu chưa có `.env`, app chạy bằng dữ li�
 ## Kết nối Supabase
 
 1. Tạo một project Supabase.
-2. Mở **SQL Editor**, chạy lần lượt `supabase/schema.sql`, `supabase/migration_v2.sql`, `supabase/migration_v3.sql` `supabase/migration_v4.sql` và `supabase/migration_v5.sql`. Với project hiện có, chạy migration v4 để hỗ trợ ảnh đánh giá, v5 để hỗ trợ ảnh thực đơn.
+2. Mở **SQL Editor**, chạy lần lượt `supabase/schema.sql`, `supabase/migration_v2.sql`, `supabase/migration_v3.sql` `supabase/migration_v4.sql`, `supabase/migration_v5.sql` và `supabase/migration_v6.sql`. Với project hiện có, chạy migration v4 để hỗ trợ ảnh đánh giá, v5 để hỗ trợ ảnh thực đơn, v6 để gán chủ quán.
 3. Sao chép `.env.example` thành `.env`.
 4. Điền `SUPABASE_URL` và key server-side dạng `sb_secret_...` (hoặc legacy `service_role` JWT) vào `SUPABASE_SERVICE_ROLE_KEY` trong `.env`, lấy tại **Project Settings → API Keys**. Chỉ dùng key bí mật ở server; không đặt key này trong `public/` hoặc chia sẻ công khai.
 5. Chạy lại `npm start`. Khi khởi động, server thêm dữ liệu quán và review mẫu nếu chưa có, rồi tải restaurants, reviews và nhóm từ Supabase.
@@ -33,6 +33,16 @@ Các đánh giá mới được ghi vào `reviews`; trạng thái phòng nhóm �
 ## Dữ liệu và quyền truy cập
 
 Server Node gọi Supabase REST API bằng service role key từ `.env`. Các bảng bật RLS và không có policy truy cập công khai. Không commit `.env` hoặc chia sẻ service role key.
+
+### Chủ quán cập nhật tình hình quán
+
+Chỉ tài khoản chủ quán mới cập nhật được độ đông và số chỗ trống; sinh viên chỉ xem. Người dùng không tự nhận quyền được, quản trị gán bằng lệnh (cần đã chạy migration v6 và tài khoản đã đăng ký):
+
+- `npm run set-owner`: xem mã các quán.
+- `npm run set-owner -- <tên đăng nhập> <mã quán> [mã quán khác]`: gán quán (thay toàn bộ danh sách cũ).
+- `npm run set-owner -- <tên đăng nhập> --none`: thu hồi quyền.
+
+Chủ quán cập nhật ở mục **Quán của tôi** trong trang tài khoản, hoặc trong chi tiết quán của mình.
 
 ## Phase 2 sau phỏng vấn lần 2
 

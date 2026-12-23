@@ -22,6 +22,12 @@
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
   --shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
   --transition: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  --ok-text: #166534;
+  --ok-border: #bbf7d0;
+  --warn-text: #92400e;
+  --warn-border: #fde68a;
+  --danger-text: #991b1b;
+  --danger-border: #fecaca;
 }
 
 * {
@@ -446,13 +452,13 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   border: 1px solid var(--border);
 }
 
-.badge.safe { background: var(--ok-soft); color: #166534; border-color: #bbf7d0; }
-.badge.tight { background: var(--warn-soft); color: #92400e; border-color: #fde68a; }
-.badge.late { background: var(--danger-soft); color: #991b1b; border-color: #fecaca; }
-.badge.live-quiet { background: var(--ok-soft); color: #166534; border-color: #bbf7d0; }
-.badge.live-medium { background: var(--warn-soft); color: #92400e; border-color: #fde68a; }
-.badge.live-busy { background: var(--danger-soft); color: #991b1b; border-color: #fecaca; }
-.badge.live-full { background: var(--text); color: #fff; border-color: var(--text); }
+.badge.safe { background: var(--ok-soft); color: var(--ok-text); border-color: var(--ok-border); }
+.badge.tight { background: var(--warn-soft); color: var(--warn-text); border-color: var(--warn-border); }
+.badge.late { background: var(--danger-soft); color: var(--danger-text); border-color: var(--danger-border); }
+.badge.live-quiet { background: var(--ok-soft); color: var(--ok-text); border-color: var(--ok-border); }
+.badge.live-medium { background: var(--warn-soft); color: var(--warn-text); border-color: var(--warn-border); }
+.badge.live-busy { background: var(--danger-soft); color: var(--danger-text); border-color: var(--danger-border); }
+.badge.live-full { background: var(--text); color: var(--surface); border-color: var(--text); }
 
 .card-body {
   padding: 14px;
@@ -518,7 +524,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   border-radius: var(--radius-sm);
   background: var(--primary-soft);
   border: 1px solid var(--primary-border);
-  color: #065f46;
+  color: var(--ok-text);
 }
 
 .card-actions {
@@ -1208,11 +1214,19 @@ dialog.sheet-modal::backdrop {
 [data-theme="dark"] {
   --bg: #0b1120;
   --surface: #111827;
+  color-scheme: dark;
   --surface-2: #1e293b;
   --text: #f8fafc;
   --text-secondary: #cbd5e1;
   --muted: #94a3b8;
-  --border: #1f2937;
+  --border: #334155;
+  --danger: #f87171;
+  --ok-text: #86efac;
+  --ok-border: rgba(34, 197, 94, 0.35);
+  --warn-text: #fcd34d;
+  --warn-border: rgba(217, 119, 6, 0.5);
+  --danger-text: #fca5a5;
+  --danger-border: rgba(248, 113, 113, 0.4);
   --primary: #10b981;
   --primary-hover: #059669;
   --primary-soft: rgba(16, 185, 129, 0.14);
@@ -1418,7 +1432,7 @@ dialog.sheet-modal::backdrop {
 /* ===== Core demo flow: gợi ý, thời gian an toàn, độ đông, nhóm ===== */
 .card-badges { flex-wrap: wrap; justify-content: flex-start; }
 .card.is-best { border-color: var(--primary-border, #a7f3d0); box-shadow: 0 0 0 1px var(--primary-border, #a7f3d0), var(--shadow-sm); }
-.badge.best { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+.badge.best { background: var(--warn-soft); color: var(--warn-text); border-color: var(--warn-border); }
 .badge.unknown { background: var(--surface-2); color: var(--muted); border-color: var(--border); border-style: dashed; }
 .badge.small { padding: 1px 6px; font-size: 10px; vertical-align: middle; }
 .countdown-strong { color: var(--primary); font-variant-numeric: tabular-nums; }
@@ -1455,9 +1469,9 @@ dialog.sheet-modal::backdrop {
   border: 1px solid var(--border);
   margin-bottom: 12px;
 }
-.time-summary.safe { background: var(--ok-soft); border-color: #bbf7d0; }
-.time-summary.tight { background: var(--warn-soft); border-color: #fde68a; }
-.time-summary.late { background: var(--danger-soft); border-color: #fecaca; }
+.time-summary.safe { background: var(--ok-soft); border-color: var(--ok-border); }
+.time-summary.tight { background: var(--warn-soft); border-color: var(--warn-border); }
+.time-summary.late { background: var(--danger-soft); border-color: var(--danger-border); }
 .time-summary-main { display: block; font-size: 16px; margin-top: 4px; }
 
 .crowd-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 4px; }
@@ -1482,7 +1496,7 @@ dialog.sheet-modal::backdrop {
   align-items: center;
   gap: 6px;
 }
-.deadline-box.is-expired { background: var(--warn-soft); color: #92400e; border: 1px solid #fde68a; }
+.deadline-box.is-expired { background: var(--warn-soft); color: var(--warn-text); border: 1px solid var(--warn-border); }
 .deadline-clock { font-variant-numeric: tabular-nums; }
 
 /* Dòng kết luận thời gian trên thẻ quán */
@@ -1495,9 +1509,9 @@ dialog.sheet-modal::backdrop {
   font-size: 14px;
   border: 1px solid var(--border);
 }
-.card-verdict.safe { background: var(--ok-soft); color: #166534; border-color: #bbf7d0; }
-.card-verdict.tight { background: var(--warn-soft); color: #92400e; border-color: #fde68a; }
-.card-verdict.late { background: var(--danger-soft); color: #991b1b; border-color: #fecaca; }
+.card-verdict.safe { background: var(--ok-soft); color: var(--ok-text); border-color: var(--ok-border); }
+.card-verdict.tight { background: var(--warn-soft); color: var(--warn-text); border-color: var(--warn-border); }
+.card-verdict.late { background: var(--danger-soft); color: var(--danger-text); border-color: var(--danger-border); }
 .meta-hidden { color: var(--danger); }
 
 .present-btn { width: auto; padding: 0 10px; gap: 6px; display: inline-flex; align-items: center; font-size: 13px; font-weight: 600; }
@@ -1506,12 +1520,13 @@ dialog.sheet-modal::backdrop {
 /* =====================================================================
    CHẾ ĐỘ TRÌNH CHIẾU: chữ to, tương phản cao, chỉ giữ thông tin chính
    ===================================================================== */
-html.present-mode {
+html.present-mode:not([data-theme="dark"]) {
   --text: #0b1220;
   --text-secondary: #1e293b;
   --muted: #334155;
   --border: #cbd5e1;
 }
+html.present-mode { --zoom: 1.15; }
 html.present-mode body { zoom: 1.15; font-size: 16px; }
 html.present-mode .app-main,
 html.present-mode .topbar-inner { max-width: 1240px; }
@@ -1550,7 +1565,7 @@ html.present-mode .card-rating { font-size: 15px; }
 html.present-mode .card-verdict { font-size: 17px; padding: 10px 12px; border-width: 2px; }
 html.present-mode .reason-row { font-size: 15px; padding: 8px 10px; }
 html.present-mode .stat-pill { font-size: 14px; padding: 5px 10px; }
-html.present-mode .card.is-best { box-shadow: 0 0 0 3px #fcd34d, var(--shadow); border-color: #fcd34d; }
+html.present-mode .card.is-best { box-shadow: 0 0 0 3px var(--warn-border), var(--shadow); border-color: var(--warn-border); }
 
 /* Chi tiết quán */
 html.present-mode dialog.sheet-modal { width: min(760px, 92vw); }
@@ -1585,8 +1600,8 @@ html.present-mode .toast { font-size: 17px; padding: 12px 18px; }
 html.present-mode .source-note { font-size: 12px; }
 
 /* Thực đơn gắn thời gian */
-.menu-summary { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0 4px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--ok-soft); border: 1px solid #bbf7d0; font-size: 13px; }
-.menu-summary.is-late { background: var(--danger-soft); border-color: #fecaca; }
+.menu-summary { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0 4px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--ok-soft); border: 1px solid var(--ok-border); font-size: 13px; }
+.menu-summary.is-late { background: var(--danger-soft); border-color: var(--danger-border); }
 .menu-summary i, .menu-summary svg { flex-shrink: 0; margin-top: 2px; }
 .menu-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px; }
 .menu-time { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; color: var(--text-secondary); }
@@ -1792,8 +1807,8 @@ html.present-mode .confirm-ask { font-size: 18px; }
   }
   body {
     width: 420px;
-    max-width: calc(100vw - 24px);
-    height: min(880px, calc(100vh - 24px));
+    max-width: calc((100vw - 24px) / var(--zoom));
+    height: var(--frame-h);
     min-height: 0;
     margin: 0;
     border: 9px solid #1c1c1e;
@@ -1925,7 +1940,7 @@ html.present-mode .confirm-ask { font-size: 18px; }
   }
   .filters-drawer {
     max-width: 402px;
-    height: min(862px, calc(100vh - 42px));
+    height: calc(var(--frame-h) - 18px);
     margin: auto;
     border-radius: 42px;
     overflow: hidden;
@@ -1934,15 +1949,18 @@ html.present-mode .confirm-ask { font-size: 18px; }
     max-width: 402px;
     left: 50%;
     transform: translateX(-50%);
-    bottom: max(12px, calc((100vh - 880px) / 2 + 9px));
+    bottom: calc(var(--frame-gap) + 9px);
     border-radius: 0 0 42px 42px;
   }
-  dialog.sheet-modal {
-    width: min(382px, 92vw);
+  dialog.sheet-modal,
+  html.present-mode dialog.sheet-modal {
+    width: 382px;
+    top: 46px;
+    max-height: calc(var(--frame-h) - 80px);
   }
   .toast {
     max-width: 368px;
-    bottom: max(32px, calc((100vh - 880px) / 2 + 28px));
+    bottom: calc(var(--frame-gap) + 28px);
   }
 }
 
@@ -1968,18 +1986,16 @@ html.present-mode .confirm-ask { font-size: 18px; }
 .class-pick,
 html.present-mode .class-pick {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: end;
-  gap: 8px;
+  gap: 10px 8px;
 }
 .class-pick .field-compact,
 .class-pick .field-compact:nth-child(3),
 .class-pick #custom-class-field {
   width: auto;
 }
-.class-pick > :nth-child(3) {
-  grid-column: auto;
-}
+.class-pick > :nth-child(3),
 .class-pick > #custom-class-field,
 .class-pick > .btn-soft {
   grid-column: 1 / -1;
@@ -2008,9 +2024,6 @@ html.present-mode .app-main,
 html.present-mode .topbar-inner {
   max-width: 100%;
 }
-html.present-mode dialog.sheet-modal {
-  width: min(388px, 94vw);
-}
 
 /* ===== Thiết kế lại danh sách & thẻ đánh giá ===== */
 .review-section-title {
@@ -2020,7 +2033,7 @@ html.present-mode dialog.sheet-modal {
   margin: 18px 0 12px;
   font-size: 16px;
   font-weight: 700;
-  color: #111827;
+  color: var(--text);
 }
 .review-count-badge {
   display: inline-flex;
@@ -2030,8 +2043,8 @@ html.present-mode dialog.sheet-modal {
   height: 22px;
   padding: 0 8px;
   border-radius: 999px;
-  background: #f3f4f6;
-  color: #4b5563;
+  background: var(--surface-2);
+  color: var(--text-secondary);
   font-size: 12px;
   font-weight: 600;
 }
@@ -2040,8 +2053,8 @@ html.present-mode dialog.sheet-modal {
   margin: 0;
 }
 .review-card {
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 12px;
   padding: 16px;
   display: flex;
@@ -2050,7 +2063,7 @@ html.present-mode dialog.sheet-modal {
   transition: box-shadow var(--transition), border-color var(--transition);
 }
 .review-card:hover {
-  border-color: #d1d5db;
+  border-color: var(--border);
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
 }
 .review-card-head {
@@ -2090,21 +2103,21 @@ html.present-mode dialog.sheet-modal {
 .review-author-name {
   font-size: 14px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text);
   line-height: 1.3;
 }
 .review-sample-tag {
   font-size: 11px;
   font-weight: 500;
-  color: #6b7280;
-  background: #f3f4f6;
+  color: var(--muted);
+  background: var(--surface-2);
   padding: 1px 7px;
   border-radius: 999px;
   line-height: 1.4;
 }
 .review-time {
   font-size: 12px;
-  color: #6b7280;
+  color: var(--muted);
   line-height: 1.3;
 }
 .review-rating-pill {
@@ -2113,9 +2126,9 @@ html.present-mode dialog.sheet-modal {
   gap: 4px;
   padding: 4px 9px;
   border-radius: 999px;
-  background: #fffbeb;
-  border: 1px solid #fde68a;
-  color: #111827;
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-border);
+  color: var(--text);
   font-size: 13px;
   font-weight: 700;
   flex-shrink: 0;
@@ -2128,7 +2141,7 @@ html.present-mode dialog.sheet-modal {
   margin: 0;
   font-size: 15px;
   line-height: 1.5;
-  color: #1f2937;
+  color: var(--text);
   word-break: break-word;
 }
 .review-metrics {
@@ -2136,7 +2149,7 @@ html.present-mode dialog.sheet-modal {
   flex-wrap: wrap;
   gap: 8px;
   padding-top: 10px;
-  border-top: 1px solid #f3f4f6;
+  border-top: 1px solid var(--border);
 }
 .review-metric-chip {
   display: inline-flex;
@@ -2144,14 +2157,14 @@ html.present-mode dialog.sheet-modal {
   gap: 5px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: #f3f4f6;
-  color: #4b5563;
+  background: var(--surface-2);
+  color: var(--text-secondary);
   font-size: 12px;
   font-weight: 500;
 }
 .review-summary-card {
-  background: #f9fafb;
-  border: 1px solid #e5e7eb;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
   border-radius: 12px;
   padding: 16px;
   margin-bottom: 12px;
@@ -2166,7 +2179,7 @@ html.present-mode dialog.sheet-modal {
   align-items: center;
   text-align: center;
   padding-right: 16px;
-  border-right: 1px solid #e5e7eb;
+  border-right: 1px solid var(--border);
   min-width: 92px;
 }
 .review-summary-score {
@@ -2178,12 +2191,12 @@ html.present-mode dialog.sheet-modal {
   font-size: 26px;
   font-weight: 800;
   line-height: 1;
-  color: #111827;
+  color: var(--text);
 }
 .review-summary-count {
   margin-top: 4px;
   font-size: 12px;
-  color: #6b7280;
+  color: var(--muted);
   white-space: nowrap;
 }
 .review-summary-bars {
@@ -2200,13 +2213,13 @@ html.present-mode dialog.sheet-modal {
   font-size: 12px;
 }
 .review-bar-label {
-  color: #4b5563;
+  color: var(--text-secondary);
   font-weight: 500;
 }
 .review-bar-track {
   height: 7px;
   border-radius: 999px;
-  background: #e5e7eb;
+  background: var(--border);
   overflow: hidden;
 }
 .review-bar-fill {
@@ -2218,7 +2231,7 @@ html.present-mode dialog.sheet-modal {
 }
 .review-bar-val {
   font-weight: 600;
-  color: #111827;
+  color: var(--text);
   min-width: 34px;
   text-align: right;
 }
@@ -2230,7 +2243,7 @@ html.present-mode dialog.sheet-modal {
     padding-right: 0;
     padding-bottom: 12px;
     border-right: 0;
-    border-bottom: 1px solid #e5e7eb;
+    border-bottom: 1px solid var(--border);
   }
 }
 .btn-reviews-more {
@@ -2238,9 +2251,9 @@ html.present-mode dialog.sheet-modal {
   margin-top: 12px;
   padding: 10px 14px;
   border-radius: 10px;
-  border: 1px solid #e5e7eb;
-  background: #ffffff;
-  color: #374151;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
   font-size: 13px;
   font-weight: 600;
   display: inline-flex;
@@ -2249,9 +2262,9 @@ html.present-mode dialog.sheet-modal {
   gap: 6px;
 }
 .btn-reviews-more:hover {
-  background: #f9fafb;
-  border-color: #d1d5db;
-  color: #111827;
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--text);
 }
 
 /* ===== 3 nút chi tiết quán & pop-up đánh giá 5 sao ===== */
@@ -2279,8 +2292,8 @@ html.present-mode dialog.sheet-modal {
   gap: 10px;
   padding: 12px;
   border-radius: 12px;
-  background: #f9fafb;
-  border: 1px solid #e5e7eb;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
 }
 .star-picker-row {
   display: grid;
@@ -2291,7 +2304,7 @@ html.present-mode dialog.sheet-modal {
 .star-picker-label {
   font-size: 13px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text);
 }
 .star-picker-stars {
   display: flex;
@@ -2320,7 +2333,7 @@ html.present-mode dialog.sheet-modal {
 .star-picker-val {
   font-size: 12px;
   font-weight: 600;
-  color: #4b5563;
+  color: var(--text-secondary);
   min-width: 28px;
   text-align: right;
 }
@@ -2355,8 +2368,8 @@ html.present-mode dialog.sheet-modal {
   gap: 12px;
   padding: 10px 12px;
   border-radius: 12px;
-  border: 1.5px dashed #cbd5e1;
-  background: #f8fafc;
+  border: 1.5px dashed var(--border);
+  background: var(--surface-2);
   cursor: pointer;
   transition: border-color var(--transition), background-color var(--transition);
 }
@@ -2395,30 +2408,30 @@ html.present-mode dialog.sheet-modal {
 .photo-upload-text strong {
   font-size: 13px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .photo-upload-text small {
   font-size: 11px;
-  color: #64748b;
+  color: var(--muted);
 }
 .photo-upload-clear {
   width: 26px;
   height: 26px;
   border-radius: 999px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #475569;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
   display: grid;
   place-items: center;
   flex-shrink: 0;
 }
 .photo-upload-clear:hover {
-  background: #fee2e2;
-  border-color: #fecaca;
-  color: #dc2626;
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+  color: var(--danger);
 }
 
 /* ===== Tiêu đề thực đơn & ảnh thực đơn ===== */
@@ -2443,7 +2456,7 @@ html.present-mode dialog.sheet-modal {
   white-space: nowrap;
 }
 .btn-upload-menu:hover {
-  background: #d1fae5;
+  background: var(--primary-soft);
 }
 .menu-photos-grid {
   display: grid;
@@ -2594,8 +2607,8 @@ html.present-mode dialog.sheet-modal {
   text-align: left;
   padding: 14px;
   border-radius: 12px;
-  border: 1px solid #e5e7eb;
-  background: #ffffff;
+  border: 1px solid var(--border);
+  background: var(--surface);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2614,11 +2627,9 @@ html.present-mode dialog.sheet-modal {
 }
 .my-group-top strong {
   font-size: 15px;
-  color: #111827;
+  color: var(--text);
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .my-group-meta {
   display: flex;
@@ -2626,7 +2637,7 @@ html.present-mode dialog.sheet-modal {
   gap: 6px;
   flex-wrap: wrap;
   font-size: 12px;
-  color: #6b7280;
+  color: var(--muted);
 }
 .my-groups-empty {
   display: flex;
@@ -2643,7 +2654,7 @@ html.present-mode dialog.sheet-modal {
 }
 .room-chat-header {
   border-color: var(--primary-border);
-  background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 58%);
+  background: linear-gradient(180deg, var(--primary-soft) 0%, var(--surface) 58%);
 }
 .room-chat-top {
   display: flex;
@@ -2680,7 +2691,7 @@ html.present-mode dialog.sheet-modal {
   margin: 0;
   font-size: 17px;
   line-height: 1.25;
-  color: #111827;
+  color: var(--text);
 }
 .room-chat-sub {
   margin: 2px 0 0;
@@ -2718,7 +2729,7 @@ html.present-mode dialog.sheet-modal {
 }
 .btn-back-bar:hover {
   background: var(--surface-2);
-  border-color: #cbd5e1;
+  border-color: var(--border);
 }
 .room-action-grid {
   display: grid;
@@ -2733,17 +2744,17 @@ html.present-mode dialog.sheet-modal {
   gap: 6px;
   padding: 9px 10px;
   border-radius: 10px;
-  border: 1px solid #e5e7eb;
-  background: #ffffff;
-  color: #374151;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   transition: background-color var(--transition), border-color var(--transition), color var(--transition);
 }
 .room-action-btn:hover {
-  background: #f9fafb;
-  border-color: #d1d5db;
+  background: var(--surface-2);
+  border-color: var(--border);
 }
 .room-action-btn.is-active {
   background: var(--primary-soft);
@@ -2759,12 +2770,12 @@ html.present-mode dialog.sheet-modal {
   background: var(--primary-hover);
 }
 .room-action-btn.is-danger {
-  color: #dc2626;
-  border-color: #fecaca;
-  background: #fef2f2;
+  color: var(--danger);
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
 }
 .room-action-btn.is-danger:hover {
-  background: #fee2e2;
+  background: var(--danger-soft);
 }
 .winner-actions {
   display: grid;
@@ -2794,18 +2805,16 @@ html.present-mode dialog.sheet-modal {
   gap: 10px;
   padding: 10px 12px;
   border-radius: 12px;
-  border: 1px solid #e5e7eb;
-  background: #f9fafb;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
 }
 .member-modal-name {
   font-size: 14px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text);
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* ===== Thẻ chọn quán trong phòng nhóm ===== */
@@ -2815,12 +2824,12 @@ html.present-mode dialog.sheet-modal {
   gap: 10px;
   padding: 12px;
   border-radius: 12px;
-  border: 1px solid #e5e7eb;
-  background: #ffffff;
+  border: 1px solid var(--border);
+  background: var(--surface);
   transition: border-color var(--transition), background-color var(--transition), box-shadow var(--transition);
 }
 .room-shop-card:hover {
-  border-color: #d1d5db;
+  border-color: var(--border);
   box-shadow: var(--shadow-sm);
 }
 .room-shop-card.is-selected {
@@ -2852,7 +2861,7 @@ html.present-mode dialog.sheet-modal {
   padding: 0;
   border: 0;
   background: none;
-  color: #111827;
+  color: var(--text);
   font-size: 15px;
   font-weight: 700;
   line-height: 1.3;
@@ -2869,15 +2878,13 @@ html.present-mode dialog.sheet-modal {
   gap: 5px;
   flex-wrap: wrap;
   font-size: 12px;
-  color: #4b5563;
+  color: var(--text-secondary);
 }
 .room-shop-addr {
   margin: 0;
   font-size: 12px;
-  color: #6b7280;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 .room-vote-btn {
   width: 100%;
@@ -2893,20 +2900,22 @@ html.present-mode dialog.sheet-modal {
   gap: 6px;
   margin-bottom: 14px;
 }
-.detail-actions-4 > a,
-.detail-actions-4 > button {
+.detail-actions-4 > .btn-primary,
+.detail-actions-4 > .btn-secondary,
+html.present-mode .detail-actions-4 > .btn-primary,
+html.present-mode .detail-actions-4 > .btn-secondary {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  padding: 8px 4px;
-  font-size: 11px;
+  padding: 8px 2px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
   text-align: center;
   text-decoration: none;
-  white-space: nowrap;
+  white-space: normal;
 }
 .vote-group-row {
   display: flex;
@@ -2915,8 +2924,8 @@ html.present-mode dialog.sheet-modal {
   gap: 10px;
   padding: 12px;
   border-radius: 12px;
-  border: 1px solid #e5e7eb;
-  background: #f9fafb;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
 }
 .vote-group-info {
   display: flex;
@@ -2927,10 +2936,8 @@ html.present-mode dialog.sheet-modal {
 }
 .vote-group-info strong {
   font-size: 14px;
-  color: #111827;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 .vote-group-row > button {
   flex-shrink: 0;
@@ -2947,27 +2954,27 @@ html.present-mode dialog.sheet-modal {
   left: 12px;
   top: 50%;
   transform: translateY(-50%);
-  color: #9ca3af;
+  color: var(--muted);
   pointer-events: none;
 }
 .room-search-input {
   width: 100%;
   height: 42px;
   padding: 0 36px 0 40px;
-  background: #f9fafb;
-  border: 1px solid #e5e7eb;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
   border-radius: 10px;
   font-size: 14px;
-  color: #111827;
+  color: var(--text);
   outline: none;
   transition: border-color var(--transition), background-color var(--transition), box-shadow var(--transition);
 }
 .room-search-input::placeholder {
-  color: #9ca3af;
+  color: var(--muted);
 }
 .room-search-input:focus {
-  background: #ffffff;
-  border-color: #059669;
+  background: var(--surface);
+  border-color: var(--primary);
   box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15);
   outline: none;
 }
@@ -2980,13 +2987,63 @@ html.present-mode dialog.sheet-modal {
   height: 22px;
   border-radius: 999px;
   border: 0;
-  background: #e5e7eb;
-  color: #4b5563;
+  background: var(--border);
+  color: var(--text-secondary);
   display: grid;
   place-items: center;
   padding: 0;
 }
 .room-search-clear:hover {
-  background: #d1d5db;
-  color: #111827;
+  background: var(--border);
+  color: var(--text);
 }
+
+/* ===== Hộp thoại: nền theo giao diện, tiêu đề và nút đóng luôn thấy khi cuộn ===== */
+:root {
+  --zoom: 1;
+  --frame-h: min(880px, calc(100vh / var(--zoom) - 24px));
+  --frame-gap: calc((100vh / var(--zoom) - var(--frame-h)) / 2);
+}
+dialog.sheet-modal {
+  background: var(--surface);
+  color: var(--text);
+}
+.modal-content,
+html.present-mode .modal-content {
+  padding: 0 18px 18px;
+}
+.modal-content > .modal-head {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  margin: 0 -18px 12px;
+  padding: 16px 18px 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.modal-head > div { min-width: 0; }
+.modal-head h3 { line-height: 1.3; overflow-wrap: anywhere; }
+html.present-mode .modal-head h3 { font-size: 20px; }
+.modal-head .icon-btn { flex-shrink: 0; }
+.detail-facts { margin-bottom: 12px; }
+.detail-facts .card-sub { display: block; margin: 0 0 4px; line-height: 1.45; }
+.detail-facts svg { vertical-align: -2px; }
+
+/* Thông báo nằm trên cả hộp thoại (popover) */
+.toast {
+  top: auto;
+  right: auto;
+  margin: 0;
+  border: 0;
+  width: max-content;
+  max-width: min(368px, calc(100vw - 32px));
+  color: var(--surface);
+}
+.btn-refresh { padding-left: 11px; padding-right: 11px; flex-shrink: 0; }
+.my-group-top .badge { flex-shrink: 0; white-space: nowrap; }
+.my-group-top { align-items: flex-start; }
+[data-theme="dark"] .btn-primary:not(:disabled),
+[data-theme="dark"] .room-action-btn.is-primary { background: #047857; }
+.drawer-sheet select { background: var(--surface-2); color: var(--text); }
+.detail-actions-4.no-status { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.detail-facts .detail-crowd { margin-top: 8px; }

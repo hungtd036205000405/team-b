@@ -166,15 +166,14 @@
         <div class="search-bar-row">
           <div class="search-input-wrap">
             <i data-lucide="search" class="search-icon icon-sm"></i>
-            <input id="search-input" type="search" placeholder="Tìm quán ăn, món ăn hoặc địa điểm..." />
+            <input id="search-input" type="search" placeholder="Tìm quán, món ăn…" />
           </div>
           <button id="open-filters" type="button" class="btn-outline">
             <i data-lucide="sliders-horizontal" class="icon-sm"></i>
             <span>Bộ lọc</span>
           </button>
-          <button id="refresh-live" type="button" class="btn-outline" title="Làm mới tình hình quán">
+          <button id="refresh-live" type="button" class="btn-outline btn-refresh" title="Làm mới tình hình quán" aria-label="Làm mới tình hình quán">
             <i data-lucide="refresh-cw" class="icon-sm"></i>
-            <span>Làm mới</span>
           </button>
         </div>
 
@@ -292,7 +291,7 @@
       <img id="lightbox-img" alt="" />
     </dialog>
 
-    <div id="toast" class="toast" hidden></div>
+    <div id="toast" class="toast" role="status" popover="manual" hidden></div>
 
     <footer class="app-footer">
       <div class="footer-inner">

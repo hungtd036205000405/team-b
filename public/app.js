@@ -35,11 +35,12 @@ const LANG_KEY = "team-b-lang";
 const GUIDE_KEY = "team-b-tour-v2-seen";
 const PRESENT_KEY = "team-b-present";
 
-// Chế độ trình chiếu: bật bằng nút trên thanh trên cùng hoặc link ?present=1 (tắt: ?present=0).
+// Chế độ trình chiếu: bật bằng link ?present=1, mở lại link thường là tắt.
 (() => {
   const q = new URLSearchParams(location.search).get("present");
-  if (q === "1" || q === "0") localStorage.setItem(PRESENT_KEY, q);
-  document.documentElement.classList.toggle("present-mode", localStorage.getItem(PRESENT_KEY) === "1");
+  // Không nhớ giữa các lần mở: nút tắt đang ẩn nên ai lỡ bật sẽ bị kẹt ở chế độ chữ to.
+  localStorage.removeItem(PRESENT_KEY);
+  document.documentElement.classList.toggle("present-mode", q === "1");
 })();
 
 function isPresentMode() {
@@ -49,7 +50,6 @@ function isPresentMode() {
 function togglePresentMode() {
   const on = !isPresentMode();
   document.documentElement.classList.toggle("present-mode", on);
-  localStorage.setItem(PRESENT_KEY, on ? "1" : "0");
   syncPresentButton();
   if (state.tab === "group") {
     state.groupGuideCollapsed = on;
@@ -70,14 +70,14 @@ const I18N = {
     nav_explore: "Tìm quán",
     nav_group: "Nhóm ăn",
     nav_account: "Cá nhân",
-    search_ph: "Tìm quán ăn, món ăn hoặc địa điểm...",
+    search_ph: "Tìm quán, món ăn…",
     btn_filters: "Bộ lọc"
   },
   en: {
     nav_explore: "Explore",
     nav_group: "Group Lunch",
     nav_account: "Profile",
-    search_ph: "Search restaurants, dishes, or streets...",
+    search_ph: "Search places, dishes…",
     btn_filters: "Filters"
   }
 };
@@ -558,7 +558,7 @@ function crowdInfo(crowd) {
     return {
       cls: crowdBadgeClass(crowd.level),
       text: `Live · ${crowd.level} (~${crowd.waitMinutes}p)${crowd.updatedAt ? ` · ${timeAgo(crowd.updatedAt)}` : ""}`,
-      hint: `Sinh viên ${crowd.updatedBy || ""} báo ${timeAgo(crowd.updatedAt)}`
+      hint: `Chủ quán cập nhật ${timeAgo(crowd.updatedAt).toLowerCase()}`
     };
   }
   return {
@@ -747,9 +747,6 @@ function renderList() {
   els.list.querySelectorAll("[data-speed-reviews]").forEach((btn) => {
     btn.onclick = () => openDetail(btn.dataset.speedReviews, true);
   });
-  els.list.querySelectorAll("[data-status]").forEach((btn) => {
-    btn.onclick = () => openStatusModal(btn.dataset.status);
-  });
 }
 
 function renderMenuPhotos(photos) {
@@ -817,13 +814,13 @@ function crowdBadgeClass(level) {
   return "live-busy";
 }
 
+/** Chỉ chủ quán mới cập nhật được tình hình quán; server cũng kiểm tra lại quyền này. */
+function ownedShop(restaurantId) {
+  return state.user?.ownedRestaurants?.find((shop) => shop.id === restaurantId) || null;
+}
+
 function openStatusModal(restaurantId) {
-  if (!state.user) {
-    showToast("Đăng nhập để cập nhật tình hình quán realtime");
-    openAuthModal("login", () => openStatusModal(restaurantId));
-    return;
-  }
-  const shop = state.result?.restaurants.find((r) => r.id === restaurantId);
+  const shop = ownedShop(restaurantId);
   if (!shop) return;
 
   const presets = { "Vắng": 2, "Vừa": 6, "Đông": 12, "Hết bàn": 25 };
@@ -1383,21 +1380,24 @@ async function openDetail(id, showSpeedReviews = false, preview = false) {
         <div>
           <p class="eyebrow">${escapeHtml(shop.category)}</p>
           <h3>${escapeHtml(shop.name)}</h3>
-          <p class="card-sub">${escapeHtml(shop.address)}</p>
-          <p class="card-sub" style="margin-top:4px">
-            <i data-lucide="star" class="icon-xs"></i> <strong>${shop.rating || "–"}</strong>/5 từ ${shop.reviewCount} đánh giá
-            ${shop.speed ? ` · Tốc độ ${shop.speed}/5 · Vệ sinh ${shop.hygiene}/5` : ""}
-          </p>
         </div>
-        <button type="button" class="icon-btn" id="close-detail"><i data-lucide="x" class="icon-sm"></i></button>
+        <button type="button" class="icon-btn" id="close-detail" aria-label="Đóng"><i data-lucide="x" class="icon-sm"></i></button>
+      </div>
+      <div class="detail-facts">
+        <p class="card-sub">${escapeHtml(shop.address)}</p>
+        <p class="card-sub">
+          <i data-lucide="star" class="icon-xs"></i> <strong>${shop.rating || "–"}</strong>/5 từ ${shop.reviewCount} đánh giá
+          ${shop.speed ? ` · Tốc độ ${shop.speed}/5 · Vệ sinh ${shop.hygiene}/5` : ""}
+        </p>
+        <p class="card-sub detail-crowd">${crowdBadge(shop)}${ci ? ` ${escapeHtml(ci.hint)}` : " Chủ quán chưa cập nhật tình hình"}</p>
       </div>
       <button type="button" class="detail-cover" id="detail-cover" aria-label="Phóng to ảnh quán">
         <img src="${escapeHtml(shop.image)}" alt="${escapeHtml(shop.name)}" />
       </button>
 
-      <div class="detail-actions-4">
+      <div class="detail-actions-4 ${ownedShop(shop.id) ? "" : "no-status"}">
         <a class="btn-secondary" href="${escapeHtml(shop.mapsUrl)}" target="_blank" rel="noopener"><i data-lucide="map-pin" class="icon-xs"></i> Chỉ đường</a>
-        <button type="button" class="btn-primary" id="detail-report-status"><i data-lucide="activity" class="icon-xs"></i> Báo tình hình</button>
+        ${ownedShop(shop.id) ? `<button type="button" class="btn-primary" id="detail-report-status"><i data-lucide="activity" class="icon-xs"></i> Cập nhật tình hình</button>` : ""}
         <button type="button" class="btn-secondary" id="detail-open-review"><i data-lucide="star" class="icon-xs"></i> Đánh giá</button>
         <button type="button" class="btn-secondary" id="detail-open-vote"><i data-lucide="vote" class="icon-xs"></i> Bình chọn</button>
       </div>
@@ -1466,7 +1466,7 @@ async function openDetail(id, showSpeedReviews = false, preview = false) {
     };
     if (showSpeedReviews) $("#jump-speed-reviews").click();
   }
-  $("#detail-report-status").onclick = () => {
+  if ($("#detail-report-status")) $("#detail-report-status").onclick = () => {
     els.detail.close();
     openStatusModal(shop.id);
   };
@@ -1684,7 +1684,7 @@ function renderAccountPanel() {
     els.accountPanel.innerHTML = `
       <div class="panel-card">
         <h2>Tài khoản của bạn</h2>
-        <p class="card-sub">Đăng nhập để cập nhật tình hình quán realtime, lưu đánh giá và rủ bạn bè đặt quán chung.</p>
+        <p class="card-sub">Đăng nhập để lưu đánh giá và rủ bạn bè đặt quán chung.</p>
         <div class="card-actions" style="margin-top:12px">
           <button type="button" class="btn-primary" id="acc-login">Đăng nhập</button>
           <button type="button" class="btn-secondary" id="acc-register">Đăng ký</button>
@@ -1729,6 +1729,16 @@ function renderAccountPanel() {
         <button type="submit" class="btn-primary">${isEn ? "Save profile" : "Lưu hồ sơ"}</button>
       </form>
     </div>
+    ${state.user.ownedRestaurants?.length ? `
+    <div class="panel-card" id="owner-panel">
+      <h3 style="margin-bottom:4px">${isEn ? "My restaurant" : "Quán của tôi"}</h3>
+      <p class="card-sub">${isEn ? "Students see your update for 60 minutes." : "Sinh viên thấy cập nhật của bạn trong 60 phút."}</p>
+      ${state.user.ownedRestaurants.map((shop) => `
+        <div class="settings-row">
+          <strong>${escapeHtml(shop.name)}</strong>
+          <button type="button" class="btn-primary" data-status="${escapeHtml(shop.id)}" style="flex-shrink:0">${isEn ? "Update" : "Cập nhật"}</button>
+        </div>`).join("")}
+    </div>` : ""}
 
     <div class="panel-card">
       <h3 style="margin-bottom:4px">${isEn ? "Settings" : "Cài đặt hệ thống"}</h3>
@@ -1772,6 +1782,10 @@ function renderAccountPanel() {
     </div>
   `;
   renderIcons();
+
+  els.accountPanel.querySelectorAll("[data-status]").forEach((btn) => {
+    btn.onclick = () => openStatusModal(btn.dataset.status);
+  });
 
   els.accountPanel.querySelectorAll(".color-swatch").forEach((btn) => {
     btn.onclick = () => {
@@ -2326,8 +2340,8 @@ async function renderGroupPanel(preview = null) {
           <p class="card-sub"><strong>${votedMemberIds.size}/${g.members.length} người đã bình chọn</strong>${unvotedNames.length && g.status === "open" ? ` · Chưa chọn: ${unvotedNames.map(escapeHtml).join(", ")}` : ""}</p>
         </div>
 
-        ${isTie && g.status === "open" ? `<div class="live-note-box" style="background:var(--warn-soft);border-color:#fde68a;color:#92400e;margin-bottom:10px">Đang hòa phiếu (${topCount} phiếu). Nếu chốt ngay, app chọn quán gần hơn: <strong>${escapeHtml(leaders[0].name)}</strong>.</div>` : ""}
-        ${tallyEntries.length && !eligibleEntries.length && g.status === "open" ? `<div class="live-note-box" style="background:var(--warn-soft);border-color:#fde68a;color:#92400e;margin-bottom:10px">Các quán đã được chọn không còn hợp với cả nhóm. Hãy bình chọn quán khác${expired ? " (trưởng nhóm cần đổi hạn bình chọn)" : ""}.</div>` : ""}
+        ${isTie && g.status === "open" ? `<div class="live-note-box" style="background:var(--warn-soft);border-color:var(--warn-border);color:var(--warn-text);margin-bottom:10px">Đang hòa phiếu (${topCount} phiếu). Nếu chốt ngay, app chọn quán gần hơn: <strong>${escapeHtml(leaders[0].name)}</strong>.</div>` : ""}
+        ${tallyEntries.length && !eligibleEntries.length && g.status === "open" ? `<div class="live-note-box" style="background:var(--warn-soft);border-color:var(--warn-border);color:var(--warn-text);margin-bottom:10px">Các quán đã được chọn không còn hợp với cả nhóm. Hãy bình chọn quán khác${expired ? " (trưởng nhóm cần đổi hạn bình chọn)" : ""}.</div>` : ""}
         ${tallyEntries.length === 0 ? `<p class="card-sub">Chưa có phiếu nào. Chọn quán trong danh sách để bắt đầu.</p>` : `
           <div class="vote-list">
             ${tallyEntries.map((row, idx) => {
@@ -2378,7 +2392,7 @@ async function renderGroupPanel(preview = null) {
         <p class="card-sub">Chọn được nhiều quán, đổi phiếu thoải mái trước khi chốt. Bấm tên quán để xem món.</p>
         <div class="room-search-wrap">
           <i data-lucide="search" class="icon-sm room-search-icon"></i>
-          <input id="room-shop-search" class="room-search-input" type="text" value="${escapeHtml(state.roomSearch || "")}" placeholder="Tìm tên quán, món ăn hoặc đường..." autocomplete="off" />
+          <input id="room-shop-search" class="room-search-input" type="text" value="${escapeHtml(state.roomSearch || "")}" placeholder="Tìm quán, món hoặc đường…" autocomplete="off" />
           <button type="button" id="room-shop-clear" class="room-search-clear" aria-label="Xóa từ khóa" ${state.roomSearch ? "" : "hidden"}>
             <i data-lucide="x" class="icon-xs"></i>
           </button>
@@ -2956,8 +2970,16 @@ function formatPrice(v) {
 function showToast(msg) {
   els.toast.textContent = msg;
   els.toast.hidden = false;
+  // Đóng rồi mở lại để thông báo luôn nằm trên hộp thoại vừa mở.
+  if (els.toast.showPopover) {
+    if (els.toast.matches(":popover-open")) els.toast.hidePopover();
+    els.toast.showPopover();
+  }
   clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => (els.toast.hidden = true), 3000);
+  showToast._t = setTimeout(() => {
+    if (els.toast.showPopover && els.toast.matches(":popover-open")) els.toast.hidePopover();
+    els.toast.hidden = true;
+  }, 3000);
 }
 
 async function api(url, options = {}) {

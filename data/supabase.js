@@ -231,6 +231,15 @@ export async function connectSupabase(seedRestaurants, seedGroups = [], env = pr
         body: JSON.stringify(fields)
       });
     },
+    /** Gán toàn bộ danh sách quán của một chủ quán (mảng rỗng = thu hồi quyền). */
+    async setOwnedRestaurants(userId, restaurantIds) {
+      const rows = await request(`users?id=eq.${encodeURIComponent(userId)}`, {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ owned_restaurant_ids: restaurantIds })
+      });
+      return rows[0]?.owned_restaurant_ids || [];
+    },
     async createSession(session) {
       await request("sessions", {
         method: "POST",

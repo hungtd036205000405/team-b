@@ -49,6 +49,14 @@ try {
   await page.locator("#rv-submit-btn").click();
   await wait(page, "#detail-reviews [data-zoom]");
   assert.ok(await page.locator("#detail-reviews time").count() > 0);
+  // Sinh viên không có nút cập nhật; chỉ chủ quán mới có.
+  assert.equal(await page.locator("#detail-report-status").count(), 0);
+  const shopName = await page.locator("#detail h3").first().innerText();
+  await page.locator("#close-detail").click();
+  state.users.find(user => user.username === "browser_test").owned_restaurant_ids = [state.restaurants.find(shop => shop.name === shopName).id];
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await wait(page, "#list .card");
+  await page.locator("#list [data-detail]", { hasText: shopName }).first().click();
   await page.locator("#detail-report-status").click();
   await wait(page, "#status-modal");
   await page.locator("#status-seats").fill("7");

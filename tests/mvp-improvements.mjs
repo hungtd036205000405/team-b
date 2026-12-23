@@ -73,6 +73,17 @@ try {
   const detail = await request("/api/restaurants/" + choices[0] + "?" + new URLSearchParams(preferences));
   assert.equal(detail.data.restaurant.reviews[0].photo, photo);
   assert.equal((await request("/api/restaurants/" + choices[0] + "/reviews", "POST", { stars: 5, speed: 4, hygiene: 5, text: "Invalid photo", photo: "data:image/png;base64,AAAA" }, host.cookie)).status, 400);
+  const report = { crowdLevel: "Vừa", waitMinutes: 5, note: "Test" };
+  const statusPath = "/api/restaurants/" + choices[0] + "/status";
+  assert.equal((await request(statusPath, "POST", report)).status, 401);
+  assert.equal((await request(statusPath, "POST", report, host.cookie)).status, 403);
+  // Người dùng không tự phong mình làm chủ quán được qua đăng ký hay sửa hồ sơ.
+  const sneaky = await request("/api/auth/register", "POST", { username: "sneaky", email: "sneaky@example.com", password: "testpass", owned_restaurant_ids: [choices[0]] });
+  assert.deepEqual(sneaky.data.user.ownedRestaurants, []);
+  await request("/api/auth/profile", "PATCH", { displayName: "Sneaky", owned_restaurant_ids: [choices[0]] }, sneaky.cookie);
+  assert.equal((await request(statusPath, "POST", report, sneaky.cookie)).status, 403);
+  state.users.find(item => item.username === "host_test").owned_restaurant_ids = [choices[0]];
+  assert.equal((await request("/api/restaurants/" + choices[1] + "/status", "POST", report, host.cookie)).status, 403);
   const crowd = await request("/api/restaurants/" + choices[0] + "/status", "POST", { crowdLevel: "Vừa", waitMinutes: 5, note: "Test" }, host.cookie);
   assert.equal(crowd.status, 201);
   const updated = await request("/api/restaurants/" + choices[0] + "?" + new URLSearchParams(preferences));
