@@ -1408,6 +1408,65 @@ dialog.sheet-modal::backdrop {
   box-shadow: 0 0 0 2px #fff, 0 0 0 200vmax rgba(15, 23, 42, .56);
   pointer-events: none;
 }
+/* Keep the destination visible as the page moves to it. */
+.tour-overlay.tour-target-offscreen { background: rgba(15, 23, 42, .34); }
+.tour-overlay.tour-traveling .tour-frame {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 200vmax rgba(15, 23, 42, .30);
+}
+.tour-halo {
+  position: absolute;
+  inset: -4px;
+  border: 3px solid #f87171;
+  border-radius: 14px;
+  opacity: 0;
+  pointer-events: none;
+}
+.tour-pointer {
+  position: fixed;
+  width: 18px;
+  color: #dc2626;
+  filter: drop-shadow(0 0 1px #fff);
+  pointer-events: none;
+}
+.tour-pointer::before {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 3px;
+  bottom: 3px;
+  width: 4px;
+  border-radius: 3px;
+  background: currentColor;
+}
+.tour-pointer::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  width: 0;
+  height: 0;
+  border: 7px solid transparent;
+}
+.tour-pointer[data-direction="up"]::after { top: -6px; border-bottom-color: currentColor; }
+.tour-pointer[data-direction="down"]::after { bottom: -6px; border-top-color: currentColor; }
+.tour-travel-label {
+  position: fixed;
+  padding: 7px 12px;
+  border: 1px solid #dc2626;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, .22);
+  font-weight: 650;
+  font-size: 13px;
+  pointer-events: none;
+}
+.tour-panel .tour-location {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+  font-weight: 600;
+}
 .tour-panel {
   position: fixed;
   width: min(368px, calc(100vw - 24px));
@@ -1428,6 +1487,7 @@ dialog.sheet-modal::backdrop {
 .tour-actions { display: flex; gap: 8px; justify-content: space-between; margin-top: 16px; }
 .tour-actions button { flex: 1; }
 .tour-actions button:disabled { opacity: .42; cursor: default; }
+.tour-overlay[aria-busy="true"] .tour-actions { pointer-events: none; }
 #detail[data-tour-preview] { position: fixed; inset: 0; margin: auto; z-index: 90; background: var(--surface); color: var(--text); }
 /* ===== Core demo flow: gợi ý, thời gian an toàn, độ đông, nhóm ===== */
 .card-badges { flex-wrap: wrap; justify-content: flex-start; }
@@ -3073,3 +3133,41 @@ html.present-mode .modal-head h3 { font-size: 20px; }
 }
 .class-pick select:hover, .class-pick input:hover { border-color: var(--primary); }
 .class-pick select:focus-visible, .class-pick input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+/* Contextual help stays at the bottom-right of the active tab. */
+.tab-help-btn {
+  position: fixed;
+  z-index: 45;
+  right: 16px;
+  bottom: calc(74px + env(safe-area-inset-bottom));
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  font-size: 25px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 4px 15px rgba(15, 23, 42, .28);
+  transition: background 150ms, transform 150ms;
+}
+.tab-help-btn:hover { background: var(--primary-hover); transform: translateY(-2px); }
+.tab-help-btn:focus-visible { outline: 3px solid var(--primary); outline-offset: 3px; }
+#view-explore, #view-group { padding-bottom: 62px; }
+@media (min-width: 480px) {
+  .tab-help-btn {
+    right: max(19px, calc(50vw - 183px));
+    bottom: calc(var(--frame-gap) + 83px);
+  }
+}
+@media (min-width: 768px) {
+  .tab-help-btn { bottom: calc(var(--frame-gap) + 25px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-help-btn { transition: none; }
+}

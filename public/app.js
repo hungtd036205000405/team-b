@@ -7,11 +7,12 @@ const MY_GROUPS_KEY = "team-b-my-groups";
 
 function loadMyGroups() {
   const list = loadJson(MY_GROUPS_KEY, []);
-  return Array.isArray(list) ? list : [];
+  return Array.isArray(list) ? list.filter(item => item.status !== "closed") : [];
 }
 
 function rememberMyGroup(group, member) {
   if (!group?.code) return;
+  if (group.status === "closed") { forgetMyGroup(group.code); return; }
   const current = loadMyGroups().filter((item) => item.code !== group.code);
   current.unshift({
     code: group.code,
@@ -30,9 +31,29 @@ function forgetMyGroup(code) {
   if (!code) return;
   saveJson(MY_GROUPS_KEY, loadMyGroups().filter((item) => item.code !== code));
 }
+
+function isUnavailableRoom(error) {
+  return error?.status === 404 || error?.status === 410;
+}
+
+function clearRoomSession(code, message) {
+  forgetMyGroup(code);
+  if (state.session.code !== code) return;
+  state.session = {};
+  saveJson(SESSION_KEY, state.session);
+  state.roomSearch = "";
+  state.roomSettingsOpen = false;
+  state.confirmAsk = null;
+  state.groupSubTab = "mine";
+  if (state.tab === "group" && !state.tour) renderGroupPanel();
+  if (message) showToast(message);
+}
 const THEME_KEY = "team-b-theme";
 const LANG_KEY = "team-b-lang";
-const GUIDE_KEY = "team-b-tour-v2-seen";
+const GUIDE_KEYS = {
+  explore: "team-b-tour-explore-seen",
+  group: "team-b-tour-group-seen"
+};
 const PRESENT_KEY = "team-b-present";
 
 // Chế độ trình chiếu: bật bằng link ?present=1, mở lại link thường là tắt.
@@ -141,7 +162,8 @@ const state = {
   lang: localStorage.getItem(LANG_KEY) || "vi",
   groupGuideCollapsed: false,
   stream: null,
-  tour: null
+  tour: null,
+  tourReady: false
 };
 
 init();
@@ -149,6 +171,7 @@ init();
 async function init() {
   applyTheme(state.theme);
   applyLanguage(state.lang);
+  const startupInvite = new URLSearchParams(location.search).get("join");
   const savedFilters = loadJson(FILTER_KEY, null);
   const savedClass = loadJson(CLASS_KEY, null);
   if (savedFilters) {
@@ -189,7 +212,7 @@ async function init() {
     paintFilterLabels();
     bind();
 
-    const joinCode = new URLSearchParams(location.search).get("join");
+    const joinCode = startupInvite;
     if (state.user) {
       showLanding(false);
       if (joinCode) {
@@ -232,12 +255,13 @@ async function init() {
       };
     }
   }
+  state.tourReady = true;
   const resetToken = new URLSearchParams(location.search).get("reset");
   if (resetToken) {
     history.replaceState(null, "", location.pathname);
     openResetPasswordModal(resetToken);
-  } else if (!localStorage.getItem(GUIDE_KEY)) {
-    openGuideModal();
+  } else if (!startupInvite || state.session.code === startupInvite) {
+    maybeOpenTabGuide(state.tab);
   }
 
   setInterval(() => {
@@ -247,10 +271,10 @@ async function init() {
   setInterval(() => {
     if (state.tour) return;
     if (state.tab === "explore" && !document.hidden) refresh();
-    if (state.tab === "group" && state.session.code && !document.hidden) syncGroupRoom();
+    if (state.session.code && !document.hidden) syncGroupRoom();
   }, 2500);
   window.addEventListener("online", () => {
-    if (!state.tour && state.tab === "group" && state.session.code) syncGroupRoom();
+    if (!state.tour && state.session.code) syncGroupRoom();
   });
 }
 
@@ -268,7 +292,8 @@ function bind() {
   $("#nav-explore-mobile").onclick = () => switchTab("explore");
   $("#nav-group-mobile").onclick = () => switchTab("group");
   $("#nav-account-mobile").onclick = () => switchTab("account");
-  $("#help-btn").onclick = () => openGuideModal();
+  $("#help-explore-btn").onclick = () => openGuideModal("explore");
+  $("#help-group-btn").onclick = () => openGuideModal("group");
   $("#present-btn").onclick = () => togglePresentMode();
   syncPresentButton();
 
@@ -357,13 +382,12 @@ function bind() {
       showLanding(false);
       const joinCode = new URLSearchParams(location.search).get("join");
       if (joinCode) {
-        switchTab("group");
+        switchTab("group", false, true);
         await openJoin(joinCode);
       } else {
         switchTab("explore");
       }
       showToast(`Xin chào ${state.user.displayName}!`);
-      if (!localStorage.getItem(GUIDE_KEY)) openGuideModal();
     } catch (err) {
       if (err.field === "email") showFieldError("#err-email", err.message);
       else if (err.field === "username") showFieldError("#err-username", err.message);
@@ -450,7 +474,7 @@ function showLanding(show) {
   }
 }
 
-function switchTab(tab, tourPreview = false) {
+function switchTab(tab, tourPreview = false, skipTour = false) {
   if (!tourPreview && tab === "group" && !state.session.guestToken && !state.user) {
     showToast("Vui lòng đăng nhập để sử dụng tính năng này.");
     openAuthModal("login", () => switchTab(tab));
@@ -472,13 +496,17 @@ function switchTab(tab, tourPreview = false) {
   $("#nav-group-mobile").classList.toggle("active", tab === "group");
   $("#nav-account-mobile").classList.toggle("active", tab === "account");
 
-  if (tab === "explore" && !state.result) refresh().catch(() => {});
+  let contentReady;
+  if (tab === "explore" && !state.result) contentReady = refresh().catch(() => {});
   if (tab === "group" && !tourPreview) {
     if (state.session.code) syncGroupRoom();
     state.groupGuideCollapsed = isPresentMode() || Boolean(state.session.group);
-    renderGroupPanel();
+    contentReady = renderGroupPanel();
   }
   if (tab === "account") renderAccountPanel();
+  if (!tourPreview && !skipTour && state.tourReady) {
+    Promise.resolve(contentReady).then(() => maybeOpenTabGuide(tab)).catch(() => {});
+  }
 }
 
 function renderIcons() {
@@ -1279,6 +1307,7 @@ async function openVoteFromDetailModal(shop) {
   const fetched = await Promise.allSettled(entries.map((e) => api(`/api/groups/${e.code}`)));
   const openGroups = [];
   fetched.forEach((res, idx) => {
+    if (res.status === "rejected" && isUnavailableRoom(res.reason)) forgetMyGroup(entries[idx].code);
     if (res.status !== "fulfilled" || !res.value || res.value.status !== "open") return;
     const g = res.value;
     const entry = entries[idx];
@@ -1364,12 +1393,14 @@ async function openVoteFromDetailModal(shop) {
 }
 
 async function openDetail(id, showSpeedReviews = false, preview = false) {
+  const previewTour = preview ? state.tour : null;
   const params = new URLSearchParams({
     building: els.building.value || "D9",
     returnBuilding: els.returnBuilding.value || els.building.value,
     nextClassAt: new Date(els.nextClass.value).toISOString()
   });
   const data = await api(`/api/restaurants/${id}?${params}`);
+  if (preview && previewTour !== state.tour) return;
   const shop = data.restaurant;
   const ci = crowdInfo(shop.crowd);
   const speedReviews = shop.reviews.filter((r) => /nhanh|chậm|chờ|lâu|lên món|bê món|ra món/i.test(r.text));
@@ -1666,7 +1697,6 @@ function openAuthModal(defaultTab = "login", onSuccess = null) {
         els.authModal.close();
         showToast(`Xin chào ${state.user.displayName}!`);
         if (onSuccess) onSuccess();
-        if (!localStorage.getItem(GUIDE_KEY)) openGuideModal();
       } catch (err) {
         errEl.textContent = err.message;
         errEl.hidden = false;
@@ -1677,6 +1707,28 @@ function openAuthModal(defaultTab = "login", onSuccess = null) {
   };
   render();
   els.authModal.showModal();
+}
+
+function renderGuideSettings() {
+  const isEn = state.lang === "en";
+  return `
+    <div class="settings-row">
+      <div><strong>${isEn ? "Explore guide" : "Hướng dẫn tìm quán"}</strong>
+        <div class="card-sub">${isEn ? "Schedule, recommendations and menu" : "Lịch học, gợi ý quán và thực đơn"}</div>
+      </div>
+      <button type="button" class="btn-secondary" id="acc-guide-explore">${isEn ? "Replay" : "Xem lại"}</button>
+    </div>
+    <div class="settings-row">
+      <div><strong>${isEn ? "Group guide" : "Hướng dẫn nhóm ăn"}</strong>
+        <div class="card-sub">${isEn ? "Create rooms, vote and confirm" : "Tạo phòng, bình chọn và chốt quán"}</div>
+      </div>
+      <button type="button" class="btn-secondary" id="acc-guide-group">${isEn ? "Replay" : "Xem lại"}</button>
+    </div>`;
+}
+
+function bindGuideSettings() {
+  $("#acc-guide-explore").onclick = () => openGuideModal("explore");
+  $("#acc-guide-group").onclick = () => openGuideModal("group");
 }
 
 function renderAccountPanel() {
@@ -1692,14 +1744,12 @@ function renderAccountPanel() {
       </div>
       <div class="panel-card">
         <h3>Cài đặt</h3>
-        <div class="settings-row"><div><strong>Hướng dẫn thao tác</strong><p class="card-sub">Tìm quán và ăn nhóm</p></div>
-          <button type="button" class="btn-secondary" id="acc-guide-btn">Xem lại hướng dẫn</button>
-        </div>
+        ${renderGuideSettings()}
       </div>
     `;
     $("#acc-login").onclick = () => openAuthModal("login");
     $("#acc-register").onclick = () => openAuthModal("register");
-    $("#acc-guide-btn").onclick = () => openGuideModal();
+    bindGuideSettings();
     return;
   }
   const colors = ["#059669", "#0f766e", "#1d4ed8", "#b45309", "#6d28d9", "#be123c"];
@@ -1762,16 +1812,7 @@ function renderAccountPanel() {
           <option value="dark" ${state.theme === "dark" ? "selected" : ""}>${isEn ? "Dark" : "Tối"}</option>
         </select>
       </div>
-      <div class="settings-row">
-        <div>
-          <strong>${isEn ? "Quick Guide" : "Hướng dẫn thao tác"}</strong>
-          <div class="card-sub">${isEn ? "How to find spots & create group lunch" : "Cách tìm quán, tạo nhóm & chia sẻ link mời"}</div>
-        </div>
-        <button type="button" class="btn-secondary" id="acc-guide-btn">
-          <i data-lucide="help-circle" class="icon-sm"></i>
-          <span>${isEn ? "Replay guide" : "Xem lại hướng dẫn"}</span>
-        </button>
-      </div>
+      ${renderGuideSettings()}
     </div>
 
     <div class="panel-card">
@@ -1823,7 +1864,7 @@ function renderAccountPanel() {
     applyTheme(e.target.value);
   };
 
-  $("#acc-guide-btn").onclick = () => openGuideModal();
+  bindGuideSettings();
 
   $("#acc-logout").onclick = async () => {
     await api("/api/auth/logout", { method: "POST" });
@@ -1851,21 +1892,29 @@ function applyLanguage(lang) {
     if (dict[key]) el.textContent = dict[key];
   });
   if ($("#search-input")) $("#search-input").placeholder = dict.search_ph;
+  for (const [id, label] of [
+    ["help-explore-btn", state.lang === "en" ? "Explore guide" : "Hướng dẫn tìm quán"],
+    ["help-group-btn", state.lang === "en" ? "Group guide" : "Hướng dẫn nhóm ăn"]
+  ]) {
+    const button = document.getElementById(id);
+    if (button) { button.title = label; button.setAttribute("aria-label", label); }
+  }
 }
 
-const TOUR_STEPS = [
-  { view: "explore", target: ".class-pick", title: ["Khai báo giờ học", "Set your class time"], description: ["Chọn tòa đang học, tòa học tiếp theo và giờ vào lớp. App tự trừ thời gian đi, chờ, ăn và về, cộng 8 phút dự phòng.", "Choose your current and next building and class time. The app accounts for walking, waiting, eating and an 8-minute buffer."] },
-  { view: "explore", target: "#list .card .card-verdict", title: ["Xem quán nào kịp giờ", "See which places fit"], description: ["Mỗi thẻ cho biết về lớp còn dư bao nhiêu phút và nên gọi món gì. Dùng Bộ lọc nếu cần chỉnh giá hoặc khoảng cách.", "Each card shows your spare minutes and what to order. Use Filters to adjust price or distance."] },
-  { view: "detail", target: "#detail .menu-item", title: ["Chọn món kịp giờ", "Pick a dish that fits"], description: ["Bấm Xem món để xem từng món có nhãn Kịp giờ, Sát giờ hoặc Không kịp, cùng giá, đánh giá và chỉ đường.", "Open a restaurant to see whether each dish fits your break, plus prices, reviews and directions."] },
-  { view: "create", target: "#create-group-form button[type=submit]", title: ["Rủ bạn ăn cùng", "Invite friends"], description: ["Đăng nhập, tạo phòng ở tab Nhóm ăn rồi gửi link mời. Bạn bè chỉ cần nhập tên, không cần tài khoản.", "Sign in, create a room in Group Lunch and share the link. Friends only need to enter a name."] },
-  { view: "room", target: "[data-vote]:not([data-unvote])", title: ["Bình chọn quán", "Vote for restaurants"], description: ["Danh sách chỉ gồm quán hợp với cả nhóm. Mỗi người chọn được nhiều quán và đổi phiếu trước khi chốt. Phòng này là minh họa.", "The list only shows places that suit the group. Vote for several and change your mind before it closes. This room is a preview."] },
-  { view: "room", target: "#confirm-group", title: ["Chốt quán và đi ăn", "Confirm and go"], description: ["Trưởng nhóm bấm Chốt địa điểm, cả nhóm nhận quán và chỉ đường. Bấm nút dấu hỏi trên thanh đầu trang để xem lại hướng dẫn.", "The host confirms and everyone gets directions. Use the question-mark button at the top to replay this guide."] }
-];
+const TOUR_STEPS = {
+  explore: [
+    { view: "explore", target: ".class-pick", location: ["Tìm quán › Lịch học", "Explore › Class schedule"], title: ["Khai báo giờ học", "Set your class time"], description: ["Chọn tòa đang học, tòa học tiếp theo và giờ vào lớp. App tự trừ thời gian đi, chờ, ăn và về, cộng 8 phút dự phòng.", "Choose your current and next building and class time. The app accounts for walking, waiting, eating and an 8-minute buffer."] },
+    { view: "explore", target: "#list .card .card-verdict", location: ["Tìm quán › Quán gợi ý", "Explore › Recommendations"], title: ["Xem quán nào kịp giờ", "See which places fit"], description: ["Mỗi thẻ cho biết về lớp còn dư bao nhiêu phút và nên gọi món gì. Dùng Bộ lọc nếu cần chỉnh giá hoặc khoảng cách.", "Each card shows your spare minutes and what to order. Use Filters to adjust price or distance."] },
+    { view: "detail", target: "#detail .menu-item", location: ["Tìm quán › Chi tiết quán › Thực đơn", "Explore › Restaurant › Menu"], title: ["Chọn món kịp giờ", "Pick a dish that fits"], description: ["Bấm vào thẻ quán để xem từng món có nhãn Kịp giờ, Sát giờ hoặc Không kịp, cùng giá, đánh giá và chỉ đường. Bấm dấu ? ở góc dưới bên phải tab Tìm quán để xem lại.", "Open a restaurant to see whether each dish fits your break, plus prices, reviews and directions. Replay with the question mark at the bottom right of Explore."] },
+  ],
+  group: [
+    { view: "create", target: "#create-group-form button[type=submit]", location: ["Nhóm ăn › Tạo / Vào phòng", "Group Lunch › Create / Join"], title: ["Rủ bạn ăn cùng", "Invite friends"], description: ["Đăng nhập, tạo phòng ở tab Nhóm ăn rồi gửi link mời. Bạn bè chỉ cần nhập tên, không cần tài khoản.", "Sign in, create a room in Group Lunch and share the link. Friends only need to enter a name."] },
+    { view: "room", target: "[data-vote]:not([data-unvote])", location: ["Nhóm ăn › Phòng › Chọn quán", "Group Lunch › Room › Vote"], title: ["Bình chọn quán", "Vote for restaurants"], description: ["Danh sách chỉ gồm quán hợp với cả nhóm. Mỗi người chọn được nhiều quán và đổi phiếu trước khi chốt. Phòng này là minh họa.", "The list only shows places that suit the group. Vote for several and change your mind before it closes. This room is a preview."] },
+    { view: "room", target: "#confirm-group", location: ["Nhóm ăn › Phòng › Kết quả", "Group Lunch › Room › Results"], title: ["Chốt quán và đi ăn", "Confirm and go"], description: ["Trưởng nhóm bấm Chốt địa điểm để cả nhóm nhận chỉ đường. Sau bữa ăn, bấm Ăn xong để kết thúc phòng. Xem lại hướng dẫn bằng dấu ? ở góc dưới bên phải.", "The host confirms the restaurant and everyone gets directions. After eating, the host closes the room. Replay with the question mark at the bottom right."] }
+  ]
+};
 
 function tourVisibleTarget(selector) {
-  if (selector === "group-nav") {
-    selector = "#nav-group-desktop, #nav-group-mobile";
-  }
   return [...document.querySelectorAll(selector)].find(el => el.getClientRects().length && el.getBoundingClientRect().width > 0);
 }
 
@@ -1885,7 +1934,7 @@ function clockText(seconds) {
 
 function tickVoteDeadline() {
   const box = document.getElementById("deadline-box");
-  if (!box || state.tab !== "group") return;
+  if (state.tour || !box || state.tab !== "group") return;
   const deadlineMs = Number(box.dataset.deadline);
   if (deadlineMs <= Date.now()) {
     if (!box.classList.contains("is-expired")) renderGroupPanel();
@@ -1904,19 +1953,31 @@ function tourSetInert(value) {
 function positionTour() {
   const tour = state.tour;
   if (!tour || !els.guideModal.matches(":popover-open")) return;
-  const target = tourVisibleTarget(tour.steps[tour.index].target);
+  const target = tourVisibleTarget(tour.travelTarget || tour.steps[tour.index].target);
   const frame = $(".tour-frame");
   const panel = $(".tour-panel");
+  const pointer = $(".tour-pointer");
+  const label = $("#tour-travel-label");
   const padding = 7;
   const bounds = target?.getBoundingClientRect();
+  const container = target?.closest("dialog.sheet-modal")?.getBoundingClientRect();
   const rect = bounds ? {
-    left: Math.max(4, bounds.left - padding),
-    top: Math.max(4, bounds.top - padding),
-    right: Math.min(innerWidth - 4, bounds.right + padding),
-    bottom: Math.min(innerHeight - 4, bounds.bottom + padding)
+    left: Math.max(4, bounds.left - padding, container?.left ?? 4),
+    top: Math.max(4, bounds.top - padding, container?.top ?? 4),
+    right: Math.min(innerWidth - 4, bounds.right + padding, container?.right ?? innerWidth),
+    bottom: Math.min(innerHeight - 4, bounds.bottom + padding, container?.bottom ?? innerHeight)
   } : null;
   const visible = rect && rect.right > rect.left && rect.bottom > rect.top;
   frame.hidden = !visible;
+  els.guideModal.classList.toggle("tour-target-offscreen", !visible);
+  pointer.hidden = true;
+  label.hidden = !visible || !tour.travelLabel;
+  if (!label.hidden) {
+    label.textContent = tour.travelLabel;
+    const labelLeft = Math.max(12, Math.min(innerWidth - label.offsetWidth - 12, (rect.left + rect.right - label.offsetWidth) / 2));
+    const labelTop = rect.bottom + label.offsetHeight + 12 <= innerHeight ? rect.bottom + 9 : Math.max(8, rect.top - label.offsetHeight - 9);
+    Object.assign(label.style, { left: labelLeft + "px", top: labelTop + "px" });
+  }
   if (visible) {
     Object.assign(frame.style, { left: rect.left + "px", top: rect.top + "px",
       width: rect.right - rect.left + "px", height: rect.bottom - rect.top + "px" });
@@ -1924,7 +1985,7 @@ function positionTour() {
   const width = panel.offsetWidth;
   const height = panel.offsetHeight;
   const margin = 12;
-  const gap = 14;
+  const gap = 26;
   let left = margin;
   let top = Math.max(margin, (innerHeight - height) / 2);
   if (visible) {
@@ -1935,6 +1996,21 @@ function positionTour() {
     top = Math.max(margin, Math.min(innerHeight - height - margin, top));
   }
   Object.assign(panel.style, { left: left + "px", top: top + "px" });
+  if (visible && !tour.travelLabel && !tour.scrolling && !tour.busy) {
+    const panelBelow = top >= rect.bottom;
+    const distance = panelBelow ? top - rect.bottom : rect.top - top - height;
+    if (distance >= 12) {
+      const arrowHeight = Math.min(22, distance - 5);
+      const center = Math.max(left + 14, rect.left + 10, Math.min(left + width - 14, rect.right - 10, (rect.left + rect.right) / 2));
+      pointer.hidden = false;
+      pointer.dataset.direction = panelBelow ? "up" : "down";
+      Object.assign(pointer.style, {
+        left: center - 9 + "px",
+        top: (panelBelow ? rect.bottom + 3 : rect.top - arrowHeight - 3) + "px",
+        height: arrowHeight + "px"
+      });
+    }
+  }
 }
 
 function tourPreviewRoom(shops) {
@@ -1953,8 +2029,7 @@ function tourPreviewRoom(shops) {
 }
 
 async function prepareTourView(step, tour) {
-  if (els.guideModal.matches(":popover-open")) els.guideModal.hidePopover();
-  tourSetInert(false);
+  if (tour.previousIndex >= 0 && tour.steps[tour.previousIndex].view === step.view) return;
   if (els.detail.open) els.detail.close();
   delete els.detail.dataset.tourPreview;
   els.filtersPanel.hidden = true;
@@ -1974,16 +2049,112 @@ async function prepareTourView(step, tour) {
   }
 }
 
+async function scrollToTourTarget(target, tour, motion) {
+  if (!motion) {
+    target.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+    positionTour();
+    return false;
+  }
+  tour.scrolling = true;
+  els.guideModal.classList.add("tour-traveling");
+  target.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+  const start = performance.now();
+  let last = target.getBoundingClientRect();
+  let settled = 0;
+  let moved = false;
+  await new Promise(resolve => {
+    function observe(now) {
+      if (state.tour !== tour) return resolve();
+      const current = target.getBoundingClientRect();
+      if (Math.abs(current.top - last.top) > 0.5 || Math.abs(current.left - last.left) > 0.5) {
+        moved = true;
+        settled = 0;
+      } else {
+        settled += 1;
+      }
+      last = current;
+      positionTour();
+      if ((now - start > 100 && settled >= 5) || now - start > 850) return resolve();
+      requestAnimationFrame(observe);
+    }
+    requestAnimationFrame(observe);
+  });
+  if (state.tour !== tour) return moved;
+  target.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+  tour.scrolling = false;
+  els.guideModal.classList.remove("tour-traveling");
+  positionTour();
+  return moved;
+}
+
+async function showTourWaypoint(step, tour, direction, language) {
+  const previous = tour.steps[tour.previousIndex];
+  if (!previous || previous.view === step.view) return;
+  let selector;
+  let labels;
+  if (step.view === "detail" && previous.view === "explore") {
+    selector = "#list .card[data-detail] .card-title";
+    labels = ["Mở chi tiết quán", "Open restaurant details"];
+  } else if (step.view === "room" && previous.view === "create" && direction > 0) {
+    selector = "#create-group-form button[type=submit]";
+    labels = ["Tạo phòng minh họa", "Open preview room"];
+  }
+  const target = selector && tourVisibleTarget(selector);
+  if (!target) return;
+  tour.travelTarget = selector;
+  tour.travelLabel = labels[language];
+  await scrollToTourTarget(target, tour, true);
+  if (state.tour !== tour) return;
+  await $(".tour-halo").animate([
+    { opacity: 0.9, transform: "scale(1)" },
+    { opacity: 0, transform: "scale(1.08)" }
+  ], { duration: 360, easing: "ease-out" }).finished.catch(() => {});
+  tour.travelTarget = null;
+  tour.travelLabel = null;
+  $("#tour-travel-label").hidden = true;
+}
+
+function tourFrameGeometry(frame) {
+  return {
+    left: frame.style.left, top: frame.style.top,
+    width: frame.style.width, height: frame.style.height
+  };
+}
+
 async function showTourStep(index) {
   const tour = state.tour;
-  if (!tour || tour.busy) return;
+  if (!tour || tour.busy || !tour.steps[index]) return;
   tour.busy = true;
-  tour.index = index;
+  const overlay = els.guideModal;
+  const panel = $(".tour-panel");
+  const frame = $(".tour-frame");
+  const alreadyOpen = overlay.matches(":popover-open");
+  const motion = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const direction = index < tour.previousIndex ? -1 : 1;
+  let previousFrame = alreadyOpen && !frame.hidden ? tourFrameGeometry(frame) : null;
   const step = tour.steps[index];
   const language = state.lang === "en" ? 1 : 0;
+  let exitAnimation;
+  overlay.setAttribute("aria-busy", "true");
   try {
+    if (alreadyOpen && motion) {
+      exitAnimation = panel.animate([
+        { opacity: 1, transform: "translateX(0)" },
+        { opacity: 0, transform: `translateX(${-direction * 12}px)` }
+      ], { duration: 120, easing: "ease-in", fill: "forwards" });
+      await exitAnimation.finished.catch(() => {});
+      if (state.tour !== tour) return;
+    }
+
+    if (alreadyOpen && motion) {
+      await showTourWaypoint(step, tour, direction, language);
+      if (state.tour !== tour) return;
+      previousFrame = !frame.hidden ? tourFrameGeometry(frame) : null;
+    }
+    tour.index = index;
     await prepareTourView(step, tour);
     if (state.tour !== tour) return;
+    $("#tour-location").textContent = step.location[language];
     $("#tour-title").textContent = step.title[language];
     $("#tour-description").textContent = step.description[language];
     $("#tour-progress").textContent = `${language ? "Step" : "Bước"} ${index + 1}/${tour.steps.length}`;
@@ -1997,24 +2168,52 @@ async function showTourStep(index) {
     $("#guide-done-btn").hidden = index !== tour.steps.length - 1;
     const target = tourVisibleTarget(step.target);
     if (!target) {
-      const next = index + (index < tour.previousIndex ? -1 : 1);
+      const next = index + direction;
+      exitAnimation?.cancel();
       tour.busy = false;
-      if (next >= 0 && next < tour.steps.length) return showTourStep(next);
+      if (next >= 0 && next < tour.steps.length) return await showTourStep(next);
       finishTour();
       return;
     }
     tour.previousIndex = index;
-    target.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
-    els.guideModal.showPopover();
+    if (!alreadyOpen) overlay.showPopover();
     tourSetInert(true);
+    const moved = await scrollToTourTarget(target, tour, motion && alreadyOpen);
+    if (state.tour !== tour) return;
     positionTour();
-    $(".tour-panel").focus({ preventScroll: true });
-    requestAnimationFrame(positionTour);
+    exitAnimation?.cancel();
+    if (motion) {
+      const animations = [
+        panel.animate([
+          { opacity: 0, transform: `translateX(${direction * 14}px) translateY(4px)` },
+          { opacity: 1, transform: "translateX(0) translateY(0)" }
+        ], { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" })
+      ];
+      animations.push($(".tour-halo").animate([
+        { opacity: 0.8, transform: "scale(1)" },
+        { opacity: 0, transform: "scale(1.07)" }
+      ], { duration: 400, easing: "ease-out" }));
+      if (previousFrame && !moved) {
+        animations.push(frame.animate([previousFrame, tourFrameGeometry(frame)],
+          { duration: 320, easing: "cubic-bezier(.2,.8,.2,1)" }));
+      }
+      await Promise.all(animations.map(animation => animation.finished.catch(() => {})));
+      if (state.tour !== tour) return;
+    }
+    positionTour();
+    panel.focus({ preventScroll: true });
   } catch {
-    finishTour();
-    showToast(language ? "Could not open the guide. Try again." : "Không mở được hướng dẫn. Bạn có thể thử lại.");
+    if (state.tour === tour) {
+      finishTour();
+      showToast(language ? "Could not open the guide. Try again." : "Không mở được hướng dẫn. Bạn có thể thử lại.");
+    }
   } finally {
-    tour.busy = false;
+    exitAnimation?.cancel();
+    if (state.tour === tour) {
+      tour.busy = false;
+      overlay.setAttribute("aria-busy", "false");
+      positionTour();
+    }
   }
 }
 
@@ -2022,7 +2221,13 @@ function finishTour() {
   const tour = state.tour;
   if (!tour) return;
   state.tour = null;
-  localStorage.setItem(GUIDE_KEY, "1");
+  for (const element of [$(".tour-panel"), $(".tour-frame"), $(".tour-halo")]) {
+    element.getAnimations().forEach(animation => animation.cancel());
+  }
+  els.guideModal.setAttribute("aria-busy", "false");
+  els.guideModal.classList.remove("tour-traveling", "tour-target-offscreen");
+  $("#tour-travel-label").hidden = true;
+  localStorage.setItem(GUIDE_KEYS[tour.section], "1");
   if (els.guideModal.matches(":popover-open")) els.guideModal.hidePopover();
   tourSetInert(false);
   if (els.detail.open) els.detail.close();
@@ -2036,19 +2241,27 @@ function finishTour() {
   state.groupGuideCollapsed = tour.originalCollapsed;
   state.tab = tour.originalTab;
   if (tour.originalLanding) { switchTab("explore", true); showLanding(true); }
-  else switchTab(tour.originalTab);
+  else switchTab(tour.originalTab, false, true);
   if (state.result) renderList();
   requestAnimationFrame(() => {
     window.scrollTo({ top: tour.scrollY, behavior: "instant" });
     if (tour.focus?.isConnected && tour.focus.getClientRects().length) tour.focus.focus({ preventScroll: true });
-    else if (tour.originalTab === "account") $("#acc-guide-btn")?.focus({ preventScroll: true });
+    else if (tour.originalTab === "account") $(`#acc-guide-${tour.section}`)?.focus({ preventScroll: true });
   });
 }
 
-async function openGuideModal() {
-  if (state.tour) return;
+function maybeOpenTabGuide(tab) {
+  if (!state.tourReady || state.tour || state.tab !== tab || !GUIDE_KEYS[tab] ||
+      !els.viewLanding.hidden || localStorage.getItem(GUIDE_KEYS[tab])) return;
+  if (tab === "explore" ? els.viewExplore.hidden : els.viewGroup.hidden) return;
+  if (document.querySelector("dialog[open]")) return;
+  openGuideModal(tab);
+}
+
+async function openGuideModal(section) {
+  if (state.tour || !TOUR_STEPS[section]) return;
   const tour = {
-    steps: els.viewLanding.hidden ? TOUR_STEPS.filter(step => step.view !== "landing") : TOUR_STEPS,
+    section, steps: TOUR_STEPS[section],
     index: 0, previousIndex: -1, busy: true, originalResult: state.result, originalTab: state.tab,
     originalLanding: !els.viewLanding.hidden, originalCollapsed: state.groupGuideCollapsed,
     scrollY: window.scrollY, focus: document.activeElement, shops: [],
@@ -2106,8 +2319,8 @@ document.addEventListener("keydown", event => {
 
 async function syncGroupRoom() {
   if (state.tour || !state.session.code) return;
+  const code = state.session.code;
   try {
-    const code = state.session.code;
     const fresh = await api(`/api/groups/${encodeURIComponent(code)}`);
     if (state.tour || state.session.code !== code) return;
     const prevJson = JSON.stringify(state.session.group || {});
@@ -2122,10 +2335,13 @@ async function syncGroupRoom() {
       showToast("Đã hết hạn bình chọn. Hãy chốt quán cho nhóm.");
     }
     if (prevJson !== nextJson || prevMembers !== fresh.members.length || prevStatus !== fresh.status) {
-      if (document.activeElement?.id !== "deadline-input") renderGroupPanel();
+      if (state.tab === "group" && document.activeElement?.id !== "deadline-input") renderGroupPanel();
     }
-  } catch {
-    // Ignore transient network errors; will retry on next tick or online event
+  } catch (error) {
+    if (isUnavailableRoom(error) && state.session.code === code) {
+      clearRoomSession(code, error.status === 410 ? "Bữa ăn đã kết thúc. Phòng đã được đóng." : "Phòng không còn tồn tại.");
+    }
+    // Transient network errors are retried on the next poll.
   }
 }
 
@@ -2220,12 +2436,13 @@ function renderWinner(g, shop, isHost) {
       </div>
       <div class="winner-actions">
         <a class="btn-primary" href="${escapeHtml(g.winner.mapsUrl)}" target="_blank" rel="noopener"><i data-lucide="map-pin" class="icon-sm"></i> Chỉ đường</a>
-        ${isHost ? `<button type="button" class="btn-secondary" id="finish-meal-btn"><i data-lucide="check-circle-2" class="icon-sm"></i> Ăn xong</button>` : ""}
+        ${isHost ? `<button type="button" class="btn-secondary" id="finish-meal-btn"><i data-lucide="check-circle-2" class="icon-sm"></i> Ăn xong · Kết thúc phòng</button>` : ""}
       </div>
     </div>`;
 }
 
 async function renderGroupPanel(preview = null) {
+  if (state.tour && !preview) return;
   const session = preview || state.session;
   if (!preview && state.session.group && !state.result && !state.resultTried) {
     // Phòng chưa ai khai báo điều kiện thì bình chọn theo kết quả tìm quán; tải nếu chưa có (thử 1 lần).
@@ -2558,19 +2775,16 @@ async function renderGroupPanel(preview = null) {
         const btn = $("#finish-meal-btn");
         const prevHtml = btn.innerHTML;
         btn.disabled = true;
-        btn.textContent = "Đang đặt lại...";
+        btn.textContent = "Đang kết thúc phòng...";
         try {
-          const updated = await api(`/api/groups/${g.code}/reset`, {
+          await api(`/api/groups/${g.code}/finish`, {
             method: "POST",
             body: JSON.stringify(memberCredentials())
           });
-          state.session.group = updated;
-          saveJson(SESSION_KEY, state.session);
-          rememberMyGroup(updated, { id: session.memberId, guestToken: session.guestToken });
-          renderGroupPanel();
-          showToast("Đã bắt đầu lượt mới. Mọi người nhớ cập nhật giờ vào lớp nhé.");
+          clearRoomSession(g.code, "Đã kết thúc bữa ăn và đóng phòng.");
         } catch (err) {
-          showToast(err.message === "Không tìm thấy" ? "Cần khởi động lại server (Ctrl+C rồi npm start) để dùng nút này." : err.message);
+          if (isUnavailableRoom(err)) clearRoomSession(g.code, "Phòng đã kết thúc.");
+          else showToast(err.message);
         } finally {
           if (document.body.contains(btn)) {
             btn.disabled = false;
@@ -2643,31 +2857,42 @@ async function renderGroupPanel(preview = null) {
   }
 
   syncScheduleCard();
-  const subTab = state.groupSubTab === "mine" ? "mine" : "create";
-  let myGroups = loadMyGroups();
-  if (!preview && state.user) {
-    try {
-      const mineRes = await api("/api/groups/mine");
-      const merged = new Map();
-      for (const item of mineRes.groups || []) {
-        merged.set(item.code, {
-          code: item.code,
-          name: item.name,
-          status: item.status,
-          lunchStart: item.lunchStart,
-          lunchEnd: item.lunchEnd,
-          memberCount: item.memberCount,
-          memberId: item.member?.id || null,
-          guestToken: item.member?.guestToken || null
-        });
+  const subTab = !preview && state.groupSubTab === "mine" ? "mine" : "create";
+  let myGroups = preview ? [] : loadMyGroups();
+  if (!preview) {
+    const merged = new Map();
+    if (state.user) {
+      try {
+        const mineRes = await api("/api/groups/mine");
+        for (const item of mineRes.groups || []) {
+          merged.set(item.code, {
+            code: item.code,
+            name: item.name,
+            status: item.status,
+            lunchStart: item.lunchStart,
+            lunchEnd: item.lunchEnd,
+            memberCount: item.memberCount,
+            memberId: item.member?.id || null,
+            guestToken: item.member?.guestToken || null
+          });
+        }
+      } catch {}
+    }
+    // Local guest history and stale saved rooms must also be checked.
+    const saved = myGroups.filter(item => !merged.has(item.code));
+    await Promise.all(saved.map(async item => {
+      try {
+        const fresh = await api(`/api/groups/${encodeURIComponent(item.code)}`);
+        merged.set(item.code, { ...item, name: fresh.name, status: fresh.status, memberCount: fresh.members.length });
+      } catch (error) {
+        if (isUnavailableRoom(error)) forgetMyGroup(item.code);
+        else merged.set(item.code, item);
       }
-      for (const localItem of myGroups) {
-        if (!merged.has(localItem.code)) merged.set(localItem.code, localItem);
-      }
-      myGroups = [...merged.values()];
-    } catch {}
+    }));
+    myGroups = [...merged.values()];
   }
 
+  if (!preview && (state.tour || state.tab !== "group" || state.session.group)) return;
   els.groupPanel.innerHTML = `
     <div class="group-subtabs" role="tablist" aria-label="Chế độ nhóm">
       <button type="button" class="group-subtab ${subTab === "create" ? "active" : ""}" id="tab-group-create">
@@ -2764,7 +2989,7 @@ async function renderGroupPanel(preview = null) {
         rememberMyGroup(fresh, { id: memberId, guestToken: saved?.guestToken || null });
         renderGroupPanel();
       } catch (err) {
-        if (err.message === "Không tìm thấy") forgetMyGroup(code);
+        if (isUnavailableRoom(err)) forgetMyGroup(code);
         showToast(err.message);
         renderGroupPanel();
       }
@@ -2904,17 +3129,17 @@ async function openJoin(code) {
     switchTab("group");
     showToast(`Đã vào phòng "${res.name}"`);
   } catch (err) {
-    showToast(err.message === "Không tìm thấy" ? "Link mời không hợp lệ hoặc phòng không còn tồn tại." : err.message);
+    if (isUnavailableRoom(err)) clearRoomSession(code);
+    showToast(err.status === 404 ? "Link mời không hợp lệ hoặc phòng không còn tồn tại." : err.message);
   }
 }
 
 async function loadGroup(code) {
   try {
     const group = await api(`/api/groups/${encodeURIComponent(code)}`);
-    state.session.group = group;
-  } catch {
-    state.session = {};
-    saveJson(SESSION_KEY, state.session);
+    if (state.session.code === code) state.session.group = group;
+  } catch (error) {
+    if (isUnavailableRoom(error)) clearRoomSession(code, error.message);
   }
 }
 
@@ -2991,6 +3216,7 @@ async function api(url, options = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error(data.error || `Lỗi ${res.status}`);
+    err.status = res.status;
     if (data.field) err.field = data.field;
     throw err;
   }

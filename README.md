@@ -54,4 +54,6 @@ Chủ quán cập nhật ở mục **Quán của tôi** trong trang tài khoản
 
 Khôi phục mật khẩu qua email yêu cầu cấu hình `SMTP_URL`, `MAIL_FROM` và `APP_URL` trong `.env`. Khi thiếu cấu hình, API trả trạng thái 503 và giao diện thông báo rõ dịch vụ chưa sẵn sàng.
 
-Hướng dẫn tương tác tự mở lần đầu trên mỗi trình duyệt. Người dùng có thể quay lại, bỏ qua hoặc xem lại từ Cài đặt (Cá nhân) và nút dấu hỏi. Các màn hình phòng trong hướng dẫn sử dụng dữ liệu minh họa.
+Hướng dẫn tương tác gồm hai tour riêng cho tab Tìm quán và Nhóm ăn. Mỗi tour tự mở lần đầu khi vào tab tương ứng trên trình duyệt. Người dùng có thể quay lại, bỏ qua hoặc xem lại bằng nút dấu hỏi ở góc dưới bên phải tab và trong Cài đặt (Cá nhân). Các màn hình phòng trong hướng dẫn sử dụng dữ liệu minh họa.
+
+Sau khi ăn xong, trưởng nhóm bấm **Ăn xong · Kết thúc phòng**. Phòng sẽ đóng cho tất cả thành viên, được bỏ khỏi danh sách nhóm và mã mời cũ hết hiệu lực. Mỗi bữa ăn mới tạo một phòng mới.

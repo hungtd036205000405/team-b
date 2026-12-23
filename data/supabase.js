@@ -372,12 +372,28 @@ export async function connectSupabase(seedRestaurants, seedGroups = [], env = pr
       const rows = await request(`lunch_groups?code=eq.${encodeURIComponent(code)}&select=data&limit=1`);
       return rows[0]?.data || null;
     },
-    saveGroup(group) {
-      return request("lunch_groups?on_conflict=code", {
-        method: "POST",
-        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-        body: JSON.stringify({ code: group.code, data: group, updated_at: new Date().toISOString() })
+    async loadGroupsForUser(userId) {
+      const filter = encodeURIComponent(JSON.stringify({ members: [{ userId }] }));
+      const rows = await request(`lunch_groups?data=cs.${filter}&select=data`);
+      return rows.map(row => row.data);
+    },
+    async saveGroup(group, creating = false) {
+      const values = { data: group, updated_at: new Date().toISOString() };
+      if (creating) {
+        return request("lunch_groups", {
+          method: "POST",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify({ code: group.code, ...values })
+        });
+      }
+      // A request with an old cached copy must never reopen a closed room.
+      const rows = await request(`lunch_groups?code=eq.${encodeURIComponent(group.code)}&data->>status=neq.closed`, {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify(values)
       });
+      if (!rows?.length) throw Object.assign(new Error("Phòng đã kết thúc hoặc không còn tồn tại."), { status: 410 });
+      return rows[0];
     }
   };
 }

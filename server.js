@@ -517,7 +517,7 @@ function groupCandidates(state, group, now = new Date()) {
   const lists = members.map(member => {
     const prefs = member.preferences;
     const declared = prefs.nextClassAt && new Date(prefs.nextClassAt);
-    // Lượt bình chọn mới (sau "Ăn xong") không còn khung giờ cũ: giờ học đã qua coi như chưa khai báo.
+    // Phòng cũ không có khung giờ kết thúc: giờ học đã qua coi như chưa khai báo.
     const next = declared && !end && +declared <= +now ? null : declared;
     const deadline = next && end ? new Date(Math.min(+next, +end)) : next || end || new Date(+now + 180 * 60000);
     return queryRestaurants(state, { ...prefs, nextClassAt: deadline.toISOString() }, start).restaurants;
@@ -764,21 +764,26 @@ export function createRequestHandler(state = loadStore(), options = {}) {
     if (storePath || persistence) saveMenuPhotoEntry(shop.id, entry);
     else shop.menuPhotos = [entry, ...(shop.menuPhotos || [])];
   }
-  async function saveGroup(group) {
-    if (persistence) return persistence.saveGroup(group);
+  async function saveGroup(group, creating = false) {
+    if (persistence) return persistence.saveGroup(group, creating);
     persist(state, storePath);
   }
-  async function findGroup(code) {
+  async function findGroup(code, includeClosed = false) {
+    let group = state.groups.find(item => item.code === code) || null;
     if (persistence?.loadGroup) {
-      const fresh = await persistence.loadGroup(code);
-      if (fresh) {
-        const idx = state.groups.findIndex((g) => g.code === code);
-        if (idx >= 0) state.groups[idx] = fresh;
-        else state.groups.push(fresh);
-        return fresh;
+      group = await persistence.loadGroup(code);
+      const idx = state.groups.findIndex(item => item.code === code);
+      if (group) {
+        if (idx >= 0) state.groups[idx] = group;
+        else state.groups.push(group);
+      } else if (idx >= 0) {
+        state.groups.splice(idx, 1);
       }
     }
-    return state.groups.find((item) => item.code === code) || null;
+    if (group?.status === "closed" && !includeClosed) {
+      throw Object.assign(new Error("Phòng đã kết thúc sau bữa ăn."), { status: 410 });
+    }
+    return group;
   }
   const handle = async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
@@ -1127,8 +1132,10 @@ export function createRequestHandler(state = loadStore(), options = {}) {
             (body.voteDeadline && (!Number.isFinite(voteDeadline) || voteDeadline <= Date.now() || (lunchEndAt && voteDeadline > lunchEndAt)))) {
           return send(res, 400, { error: "Thời hạn phải trong tương lai và trước giờ kết thúc ăn." });
         }
+        let code;
+        do { code = idOf("nhom").slice(-6); } while (state.groups.some(group => group.code === code));
         const group = {
-          code: idOf("nhom").slice(-6),
+          code,
           name,
           lunchStart,
           lunchEnd,
@@ -1143,21 +1150,23 @@ export function createRequestHandler(state = loadStore(), options = {}) {
           winnerId: null
         };
         state.groups.push(group);
-        await saveGroup(group);
+        try { await saveGroup(group, true); }
+        catch (error) { state.groups = state.groups.filter(item => item !== group); throw error; }
         const payload = groupPayload(state, group);
         return send(res, 201, { ...payload, member: host });
       }
       if (url.pathname === "/api/groups/demo" && req.method === "GET") {
         const groups = state.groups
-          .filter((group) => group.isDemo)
+          .filter((group) => group.isDemo && group.status !== "closed")
           .map((group) => groupPayload(state, group));
         return send(res, 200, { groups });
       }
       if (url.pathname === "/api/groups/mine" && req.method === "GET") {
         const { user } = await getCurrentUser(req);
         if (!user) return send(res, 200, { groups: [] });
-        const groups = state.groups
-          .filter((group) => !group.isDemo && Array.isArray(group.members) && group.members.some((m) => m.userId === user.id))
+        const source = persistence?.loadGroupsForUser ? await persistence.loadGroupsForUser(user.id) : state.groups;
+        const groups = source
+          .filter((group) => group.status !== "closed" && !group.isDemo && Array.isArray(group.members) && group.members.some((m) => m.userId === user.id))
           .map((group) => {
             const member = group.members.find((m) => m.userId === user.id);
             return {
@@ -1252,30 +1261,47 @@ export function createRequestHandler(state = loadStore(), options = {}) {
         publish(group.code, payload);
         return send(res, 200, payload);
       }
-      const resetMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/reset$/);
-      if (resetMatch && req.method === "POST") {
-        const group = await findGroup(resetMatch[1]);
+      // Keep the old reset URL compatible with clients that still use it.
+      // Completing a meal permanently closes the room.
+      const finishMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/(finish|reset)$/);
+      if (finishMatch && req.method === "POST") {
+        const group = await findGroup(finishMatch[1], true);
         if (!group) return notFound(res);
         const body = await readBody(req);
         const { user } = await getCurrentUser(req);
-        if (memberFor(group, user, body)?.id !== group.hostId) return send(res, 403, { error: "Chỉ trưởng nhóm được bắt đầu lượt mới." });
-        if (group.status !== "confirmed") return send(res, 409, { error: "Phòng đang bình chọn, chưa chốt quán." });
-        group.status = "open";
-        group.lunchStart = null;
-        group.lunchEnd = null;
-        group.lunchStartAt = null;
-        group.lunchEndAt = null;
-        group.winnerId = null;
-        group.votes = [];
-        group.voteDeadline = null;
-        await saveGroup(group);
-        const payload = groupPayload(state, group);
+        if (memberFor(group, user, body)?.id !== group.hostId) return send(res, 403, { error: "Chỉ trưởng nhóm được kết thúc phòng." });
+        if (group.status === "closed") {
+          return send(res, 200, { code: group.code, status: "closed", closedAt: group.closedAt });
+        }
+        if (group.status !== "confirmed") return send(res, 409, { error: "Cần chốt quán trước khi kết thúc phòng." });
+        const closed = { ...group, status: "closed", closedAt: new Date().toISOString() };
+        const index = state.groups.findIndex(item => item.code === group.code);
+        if (!persistence) state.groups[index] = closed;
+        try {
+          await saveGroup(closed);
+        } catch (error) {
+          if (!persistence) state.groups[index] = group;
+          // A request from another server may have closed this room meanwhile.
+          if (error.status === 410) {
+            const latest = await findGroup(group.code, true);
+            if (latest?.status === "closed") {
+              return send(res, 200, { code: latest.code, status: "closed", closedAt: latest.closedAt });
+            }
+          }
+          throw error;
+        }
+        const cachedIndex = state.groups.findIndex(item => item.code === group.code);
+        if (cachedIndex >= 0) state.groups[cachedIndex] = closed;
+        else state.groups.push(closed);
+        const payload = { code: closed.code, status: "closed", closedAt: closed.closedAt };
         publish(group.code, payload);
+        for (const client of streams.get(group.code) || []) client.end();
+        streams.delete(group.code);
         return send(res, 200, payload);
       }
       const streamMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/stream$/);
       if (streamMatch && req.method === "GET") {
-        const group = state.groups.find((item) => item.code === streamMatch[1]);
+        const group = await findGroup(streamMatch[1]);
         if (!group) return notFound(res);
         res.writeHead(200, {
           "Content-Type": "text/event-stream",
@@ -1338,7 +1364,7 @@ export function createRequestHandler(state = loadStore(), options = {}) {
   const groupWrites = new Map();
   return async (req, res) => {
     const pathname = new URL(req.url, "http://localhost").pathname;
-    const match = pathname.match(/^\/api\/groups\/([^/]+)\/(join|votes|confirm|preferences|deadline|leave)$/);
+    const match = pathname.match(/^\/api\/groups\/([^/]+)\/(join|votes|confirm|preferences|deadline|leave|finish|reset)$/);
     if (!match || !["POST", "PATCH"].includes(req.method)) return handle(req, res);
     const key = match[1];
     const previous = groupWrites.get(key) || Promise.resolve();

@@ -66,9 +66,6 @@
           <button id="present-btn" type="button" class="icon-btn present-btn" title="Chế độ trình chiếu: chữ to, nổi bật thông tin chính" aria-label="Bật/tắt chế độ trình chiếu" aria-pressed="false">
             <i data-lucide="presentation" class="icon-sm"></i>
           </button>
-          <button id="help-btn" type="button" class="icon-btn" title="Hướng dẫn thao tác" aria-label="Hướng dẫn thao tác">
-            <i data-lucide="help-circle" class="icon-sm"></i>
-          </button>
           <button id="auth-btn" type="button" class="user-chip" title="Tài khoản">
             <span class="user-avatar" id="user-avatar">
               <i data-lucide="user-round" class="icon-xs"></i>
@@ -186,11 +183,13 @@
         </div>
 
         <div id="list" class="shop-list"></div>
+        <button id="help-explore-btn" type="button" class="tab-help-btn" title="Hướng dẫn tìm quán" aria-label="Hướng dẫn tìm quán">?</button>
       </section>
 
       <!-- View 2: Rủ bạn bè đặt quán chung -->
       <section id="view-group" class="view-section" hidden>
         <section id="group-panel" class="group-panel"></section>
+        <button id="help-group-btn" type="button" class="tab-help-btn" title="Hướng dẫn nhóm ăn" aria-label="Hướng dẫn nhóm ăn">?</button>
       </section>
 
       <!-- View 3: Tài khoản (Mobile tab) -->
@@ -268,12 +267,15 @@
     <dialog id="auth-modal" class="sheet-modal"></dialog>
     <dialog id="forgot-modal" class="sheet-modal"></dialog>
     <div id="guide-modal" class="tour-overlay" popover="manual" aria-label="Hướng dẫn sử dụng">
-      <div class="tour-frame" aria-hidden="true"></div>
+      <div class="tour-frame" aria-hidden="true"><div class="tour-halo"></div></div>
+      <div class="tour-pointer" aria-hidden="true" hidden></div>
+      <div id="tour-travel-label" class="tour-travel-label" aria-hidden="true" hidden></div>
       <section class="tour-panel" role="dialog" aria-modal="true" aria-labelledby="tour-title" tabindex="-1">
         <div class="tour-heading">
           <span id="tour-progress" class="tour-progress"></span>
           <button id="close-guide" class="icon-btn" type="button" aria-label="Bỏ qua hướng dẫn">×</button>
         </div>
+        <p id="tour-location" class="tour-location"></p>
         <h3 id="tour-title"></h3>
         <p id="tour-description"></p>
         <div class="tour-actions">

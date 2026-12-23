@@ -60,20 +60,28 @@ try {
   const picked = (await req(`/api/groups/${t.code}/confirm`, {}, host.cookie)).data;
   check(tied.tally[0].votes === tied.tally[1].votes && picked.winner.id === tied.tally[0].restaurantId, "Hòa phiếu thì chốt quán đứng đầu bảng");
 
-  // 5. "Ăn xong": chỉ trưởng nhóm, chỉ sau khi chốt, và lượt mới vẫn có quán dù giờ học cũ đã qua
+  // 5. Ăn xong: chỉ trưởng nhóm đóng được phòng đã chốt, mã mời hết hạn.
   const token = { guestToken: friend.member.guestToken };
-  check((await req(`/api/groups/${t.code}/reset`, token)).status === 403, "Khách không được bắt đầu lượt mới");
+  check((await req(`/api/groups/${t.code}/finish`, token)).status === 403, "Khách không được kết thúc phòng");
   const open = await newGroup();
   await req(`/api/groups/${open.code}/votes`, { restaurantIds: [open.recommendations[0].id] }, host.cookie);
-  check((await req(`/api/groups/${open.code}/reset`, {}, host.cookie)).status === 409, "Không xóa phiếu khi phòng đang bình chọn");
+  check((await req(`/api/groups/${open.code}/finish`, {}, host.cookie)).status === 409, "Không đóng phòng khi chưa chốt quán");
   check((await req(`/api/groups/${open.code}`)).data.votes.length === 1, "Phiếu của phòng đang mở còn nguyên");
-  const stored = state.groups.find((x) => x.code === t.code);
-  for (const m of stored.members) m.preferences.nextClassAt = inMinutes(-5);
-  stored.lunchEndAt = inMinutes(-5);
-  const next = await req(`/api/groups/${t.code}/reset`, {}, host.cookie);
-  check(next.status === 200 && next.data.votes.length === 0 && next.data.recommendations.length > 0, "Lượt mới phải có quán để chọn");
-  const declared = await req(`/api/groups/${t.code}/preferences`, { ...token, preferences: prefs({ nextClassAt: inMinutes(30) }) }, undefined, "PATCH");
-  check(declared.data.recommendations.length < next.data.recommendations.length, "Khai báo giờ học mới phải giới hạn lại danh sách");
+  const finished = await req(`/api/groups/${t.code}/finish`, {}, host.cookie);
+  check(finished.status === 200 && finished.data.status === "closed", "Ăn xong đóng phòng");
+  check(Boolean(finished.data.closedAt), "Có thời điểm kết thúc");
+  check((await req(`/api/groups/${t.code}`)).status === 410, "Phòng đã đóng không thể mở lại");
+  check((await req(`/api/groups/${t.code}/join`, { displayName: "Khách mới" })).status === 410, "Link mời cũ hết hiệu lực");
+  check((await req(`/api/groups/${t.code}/votes`, { ...token, restaurantIds: [] })).status === 410, "Không bình chọn phòng đã đóng");
+  check((await req(`/api/groups/${t.code}/preferences`, { ...token, preferences: prefs() }, undefined, "PATCH")).status === 410, "Không cập nhật điều kiện phòng đã đóng");
+  check((await req(`/api/groups/${t.code}/confirm`, {}, host.cookie)).status === 410, "Không chốt lại phòng đã đóng");
+  check((await req(`/api/groups/${t.code}/finish`, {}, host.cookie)).data.closedAt === finished.data.closedAt, "Yêu cầu lặp lại vẫn chỉ đóng một lần");
+  check((await req(`/api/groups/${t.code}/reset`, {}, host.cookie)).data.status === "closed", "API cũ cũng không mở lại phòng");
+  const mineResponse = await fetch(base + "/api/groups/mine", { headers: { Cookie: host.cookie } });
+  const mine = (await mineResponse.json()).groups;
+  check(!mine.some(group => group.code === t.code) && mine.some(group => group.code === open.code), "Danh sách không có phòng đã đóng");
+  const next = await newGroup();
+  check(next.code !== t.code && next.status === "open", "Bữa ăn mới có phòng mới");
 
   // 6. Ảnh thực đơn: lưu qua database; trên Vercel không lưu được thì báo lỗi rõ, không ghi file
   const photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW1sAAAAASUVORK5CYII=";
