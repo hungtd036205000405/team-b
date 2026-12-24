@@ -654,7 +654,7 @@ export function createRequestHandler(state = loadStore(), options = {}) {
       link.searchParams.set("reset", token);
       await nodemailer.createTransport(process.env.SMTP_URL).sendMail({
         from: process.env.MAIL_FROM, to: email,
-        subject: "Khôi phục mật khẩu Kịp giờ ăn trưa",
+        subject: "Khôi phục mật khẩu BKEats",
         text: `Mở liên kết để đổi mật khẩu trong 15 phút: ${link.href}`
       });
     }

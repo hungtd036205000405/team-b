@@ -1,4 +1,4 @@
-# Kịp giờ ăn trưa · Team B
+# BKEats · Team B
 
 Ứng dụng tìm quán ăn gần Đại học Bách khoa Hà Nội theo giờ học, giá, khoảng cách và đánh giá; hỗ trợ tạo nhóm để bình chọn.
 
